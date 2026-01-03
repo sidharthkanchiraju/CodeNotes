@@ -75,7 +75,7 @@ const App = () => {
   return (
     <>
       <div style={{ display: 'flex' }}>
-        <FileExplorer initialPath={"/Users/sidharthkanchiraju/Downloads"} onFileClick={handleFileClick} />
+        <FileExplorer initialPath={"/Users/sidharthkanchiraju/Documents/MDCodeNotes/"} onFileClick={handleFileClick} />
         <div style={{ flex: 1, padding: '20px' }}>
           <Slate editor={editor} initialValue={initialValue}
             onChange={value => {

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ChevronRight, ChevronDown, File, Folder } from 'lucide-react';
 
 const FileTreeItem = ({ item, onFileClick, level = 0 }) => {
-  const [isOpen, setIsOpen] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
   const [children, setChildren] = useState(item.children || []);
   const [isLoading, setIsLoading] = useState(false);
   const isFolder = item.type === 'folder';
@@ -57,12 +57,12 @@ const FileTreeItem = ({ item, onFileClick, level = 0 }) => {
         onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
       >
         {isFolder && (
-          isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />
+          isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />
         )}
         {isFolder ? <Folder size={16} /> : <File size={16} />}
         <span>{item.name}</span>
       </div>
-      {isFolder && isOpen && item.children && (
+      {isFolder && isExpanded && item.children && (
         <div>
           {item.children.map((child, index) => (
             <FileTreeItem

@@ -1,7 +1,17 @@
 const { app, BrowserWindow, ipcMain } = require('electron')
 const path = require('path')
-const fs = require('fs')
 const { exec } = require('child_process')
+const fs = require('fs').promises;
+const os = require('os');
+
+// async function createDirectory(dirPath) {
+//   try {
+//     await fs.mkdir(dirPath, { recursive: true });
+//     console.log('Directory created or already exists');
+//   } catch (error) {
+//     console.error('Error creating directory:', error);
+//   }
+// }
 
 function createWindow() {
   // Preload path - adjust based on your file structure
@@ -60,12 +70,6 @@ ipcMain.handle('run-command', async (event, command) => {
   })
 })
 
-const { app, BrowserWindow, ipcMain } = require('electron');
-const fs = require('fs').promises;
-const path = require('path');
-const { exec } = require('child_process');
-const os = require('os');
-
 // Your existing handlers...
 
 ipcMain.handle('get-home-path', async () => {
@@ -123,7 +127,12 @@ ipcMain.handle('write-file', async (event, filePath, content) => {
   }
 });
 
-app.whenReady().then(createWindow)
+app.whenReady().then(async () => {
+  await fs.mkdir('/Users/sidharthkanchiraju/Documents/MDCodeNotes/', { recursive: true });
+  
+  createWindow();
+  // ... rest of your app.whenReady code
+});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
