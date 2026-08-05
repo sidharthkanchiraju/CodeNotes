@@ -2,20 +2,12 @@
 
 > A focused desktop workspace for writing rich-text notes, browsing local files, and running code snippets.
 
-[![Electron](https://img.shields.io/badge/Electron- desktop%20app-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
+[![Electron](https://img.shields.io/badge/Electron-desktop%20app-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=20232A)](https://react.dev/)
 [![Slate](https://img.shields.io/badge/Editor-Slate-2D2D2D)](https://docs.slatejs.org/)
 [![Python](https://img.shields.io/badge/Runtime-Python%203-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 
 MDCodeNotes is an Electron and React desktop application designed for developers who want notes and small code experiments in one lightweight workspace. It combines a rich-text editor with a local file explorer, document management controls, and Python code execution.
-
-## Screenshots
-
-Add a screenshot or demo GIF to `docs/screenshot.png` and embed it here:
-
-```markdown
-![MDCodeNotes screenshot](./docs/screenshot.png)
-```
 
 ## Features
 
@@ -124,4 +116,4 @@ The Electron main process creates a `Documents/MDCodeNotes` folder when the appl
 
 ## License
 
-No license has been specified yet. Add a license file before accepting outside contributions or publishing the project for reuse.
+MIT License
