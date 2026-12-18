@@ -1,125 +1,91 @@
-import React, { useEffect, useState } from 'react';
-import { ChevronRight, ChevronDown, File, Folder } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react'
+import { ChevronRight, ChevronDown, File, Folder } from 'lucide-react'
 
-const FileTreeItem = ({ item, onFileClick, level = 0 }) => {
-  const [isExpanded, setIsExpanded] = useState(false);
-  const [children, setChildren] = useState(item.children || []);
-  const [isLoading, setIsLoading] = useState(false);
-  const isFolder = item.type === 'folder';
-
-  const handleToggle = async () => {
-    if (item.type === 'folder') {
-      if (!isExpanded && children.length === 0) {
-        // Load children from file system
-        setIsLoading(true);
-        try {
-          const result = await window.api.readDirectory(item.path);
-          if (result.success) {
-            setChildren(result.files);
-          }
-        } catch (error) {
-          console.error('Error loading directory:', error);
-        }
-        setIsLoading(false);
-      }
-      setIsExpanded(!isExpanded);
-    }
-  };
-
-  const handleClick = async () => {
-    if (isFolder === false) {
-      try {
-        const result = await window.api.readFile(item.path);
-        if (result.success) {
-          onFileClick({ ...item, content: result.content });
-        }
-      } catch (error) {
-        console.error('Error reading file:', error);
-      }
-    } else {
-      handleToggle();
-    }
-  };
-
-  return (
-    <div>
-      <div
-        onClick={handleClick}
-        style={{
-          paddingLeft: `${level * 20 + 10}px`,
-          padding: '5px 10px',
-          cursor: 'pointer',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '5px'
-        }}
-        onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f0f0f0'}
-        onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
-      >
-        {isFolder && (
-          isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />
-        )}
-        {isFolder ? <Folder size={16} /> : <File size={16} />}
-        <span>{item.name}</span>
-      </div>
-      {isFolder && isExpanded && item.children && (
-        <div>
-          {item.children.map((child, index) => (
-            <FileTreeItem
-              key={index}
-              item={child}
-              onFileClick={onFileClick}
-              level={level + 1}
-            />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
-
-const FileExplorer = ({ initialPath, onFileClick }) => {
-  const [fileTree, setFileTree] = useState([]);
-  const [currentPath, setCurrentPath] = useState(initialPath || '');
+function Directory({ path, level = 0, refresh, ...props }) {
+  const [files, setFiles] = useState(null)
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
 
   useEffect(() => {
-    const loadInitialDirectory = async () => {
-      try {
-        let pathToLoad = currentPath;
-        if (!pathToLoad) {
-          const homeResult = await window.api.getHomePath();
-          pathToLoad = homeResult;
-        }
-        
-        const result = await window.api.readDirectory(pathToLoad);
-        if (result.success) {
-          setFileTree(result.files);
-          setCurrentPath(pathToLoad);
-        }
-      } catch (error) {
-        console.error('Error loading initial directory:', error);
-      }
-    };
+    let active = true
+    setError('')
+    window.api.readDirectory(path).then(result => {
+      if (!active) return
+      if (result.success) setFiles(result.files)
+      else setError(result.error)
+    }).catch(reason => { if (active) setError(reason.message) })
+    return () => { active = false }
+  }, [path, refresh, retry])
 
-    loadInitialDirectory();
-  }, [initialPath]);
+  if (error) return <div role="alert">{error} <button onClick={() => setRetry(n => n + 1)}>Retry</button></div>
+  if (!files) return <div role="status">Loading…</div>
+  if (!files.length) return <div style={{ paddingLeft: level * 20 + 10 }}>No notes</div>
+  return files.map(item => (
+    <FileTreeItem key={item.path} item={item} level={level} refresh={refresh} {...props} />
+  ))
+}
+
+function FileTreeItem({ item, level = 0, onFileClick, activePath, refresh }) {
+  const [expanded, setExpanded] = useState(false)
+  const folder = item.type === 'folder'
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={folder ? expanded : undefined}
+        aria-current={activePath === item.path ? 'page' : undefined}
+        onClick={() => folder ? setExpanded(value => !value) : onFileClick(item.path)}
+        style={{
+          padding: '5px 10px', paddingLeft: level * 20 + 10,
+          cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px',
+          border: 0, width: '100%', textAlign: 'left', font: 'inherit',
+          overflowWrap: 'anywhere', backgroundColor: activePath === item.path ? '#eee' : 'transparent'
+        }}
+      >
+        {folder && (expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />)}
+        {folder ? <Folder size={16} /> : <File size={16} />}
+        <span>{item.name}</span>
+      </button>
+      {folder && expanded && (
+        <Directory path={item.path} level={level + 1} onFileClick={onFileClick}
+          activePath={activePath} refresh={refresh} />
+      )}
+    </div>
+  )
+}
+
+function FileExplorer({ onFileClick, activePath, refresh = 0 }) {
+  const [folder, setFolder] = useState('')
+  const [error, setError] = useState('')
+  const [manual, setManual] = useState(0)
+  const workspace = useCallback(async choose => {
+    try {
+      const path = await window.api.workspace(choose)
+      if (path) {
+        setError('')
+        setFolder(path)
+        setManual(n => n + 1)
+      }
+    } catch (reason) { setError(reason.message) }
+  }, [])
+
+  useEffect(() => { workspace(false) }, [workspace])
 
   return (
     <div style={{
-      width: '250px',
-      height: '100vh',
-      borderRight: '1px solid #ccc',
-      overflowY: 'auto',
-      backgroundColor: '#fafafa'
+      width: '250px', height: '100vh', borderRight: '1px solid #ccc',
+      overflowY: 'auto', backgroundColor: '#fafafa', overflowWrap: 'anywhere'
     }}>
       <div style={{ padding: '10px', fontWeight: 'bold', borderBottom: '1px solid #ccc' }}>
-        Explorer
+        Explorer{' '}
+        <button onClick={() => workspace(true)} title={folder}>Open Folder</button>{' '}
+        <button onClick={() => setManual(n => n + 1)}>Refresh</button>
       </div>
-      {fileTree.map((item, index) => (
-        <FileTreeItem key={index} item={item} onFileClick={onFileClick} />
-      ))}
+      {error && <div role="alert">{error}</div>}
+      {folder && <Directory key={folder} path={folder} onFileClick={onFileClick}
+        activePath={activePath} refresh={refresh + manual} />}
     </div>
-  );
-};
+  )
+}
 
-export { FileExplorer, FileTreeItem };
+export { FileExplorer, FileTreeItem }
