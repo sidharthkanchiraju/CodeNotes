@@ -1,6 +1,12 @@
 const { contextBridge, ipcRenderer } = require('electron')
 const invoke = channel => (...args) => ipcRenderer.invoke(channel, ...args)
 
+const subscribe = channel => callback => {
+  const listener = (_, data) => callback(data)
+  ipcRenderer.on(channel, listener)
+  return () => ipcRenderer.removeListener(channel, listener)
+}
+
 contextBridge.exposeInMainWorld('api', {
   saveFile: invoke('save-file-code'),
   runCommand: invoke('run-command'),
@@ -13,11 +19,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   edit: invoke('edit'),
   command: invoke('command'),
   getSaved: invoke('get-saved'),
-  onDocument: callback => {
-    const listener = (_, state) => callback(state)
-    ipcRenderer.on('document-state', listener)
-    return () => ipcRenderer.removeListener('document-state', listener)
-  }
+  resync: invoke('resync'),
+  closeReady: invoke('close-ready'),
+  onCommand: subscribe('request-command'),
+  onDocument: subscribe('document-state')
 })
-
-ipcRenderer.on('prepare-close', () => ipcRenderer.invoke('close-ready'))

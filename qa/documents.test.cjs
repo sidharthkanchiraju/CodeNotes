@@ -20,11 +20,18 @@ async function setup(t, options = {}) {
   const recovery = new Recovery(dir, ui.error)
   const session = new DocumentSession({ ui, recovery, notify: () => {}, ...options })
   t.after(async () => {
-    await recovery.pending
+    await recovery.flush()
     await fs.rm(dir, { recursive: true, force: true })
   })
   const run = (action, name) => session.command(action, name && file(name))
-  const edit = text => session.edit(session.id, value(text))
+  const edit = text => {
+    const previous = session.doc.value[0].children[0].text
+    const operations = [
+      { type: 'remove_text', path: [0, 0], offset: 0, text: previous },
+      { type: 'insert_text', path: [0, 0], offset: 0, text }
+    ]
+    assert.equal(session.applyOperations(session.id, session.revision, operations).status, 'ok')
+  }
   const put = (name, data) => fs.writeFile(file(name), data)
   const get = name => fs.readFile(file(name), 'utf8')
   return { dir, ui, recovery, session, run, edit, file, put, get, errors }
@@ -37,7 +44,7 @@ test('New drops path and selection identity, first Save prompts and never overwr
   assert.equal(session.dirty, false)
   const old = session.id
   assert.ok(await run('new'))
-  session.edit(old, value('late event'))
+  session.resync(old, session.revision, value('late event'))
   assert.deepEqual(session.doc.value, value(''))
   assert.equal(session.dirty, false)
   edit('second')
@@ -61,7 +68,7 @@ for (const action of ['new', 'open', 'close']) {
     assert.equal(session.dirty, true)
     assert.equal(session.doc.file, null)
     assert.deepEqual(session.doc.value, value('draft'))
-    await recovery.pending
+    await recovery.flush()
     assert.deepEqual((await recovery.read()).value, value('draft'))
     ui.unsaved = async () => 'discard'
     assert.ok(await run(action, 'B.json'))
@@ -134,7 +141,7 @@ test('empty text, JSON-looking Markdown, CRLF, UTF-8 BOM and Unicode round trip'
   await put('a.MD', '\uFEFF[1,2]\r\n☀️\r\n')
   await run('open', 'a.MD')
   assert.deepEqual(session.doc.value, value('[1,2]\n☀️\n'))
-  session.edit(session.id, [paragraph('hello'), paragraph('漢字\n')])
+  session.resync(session.id, session.revision, [paragraph('hello'), paragraph('漢字\n')])
   await run('save')
   assert.equal(await get('a.MD'), '\uFEFFhello\r\n漢字\r\n')
 })
@@ -144,7 +151,7 @@ test('formatting cannot silently flatten or turn Markdown into JSON', async t =>
   await put('a.md', '# title')
   await run('open', 'a.md')
   const rich = [{ type: 'heading1', children: [{ text: 'title', bold: true }] }]
-  session.edit(session.id, rich)
+  session.resync(session.id, session.revision, rich)
   assert.equal(await run('save'), false)
   ui.richCopy = async () => true
   ui.destination = async () => file('a.md')
@@ -210,7 +217,7 @@ test('restart restores the newest durable draft detached and explicit discard cl
   await put('a.txt', 'original')
   await run('open', 'a.txt')
   for (let i = 0; i < 20; i++) edit('draft ' + i)
-  await recovery.pending
+  await recovery.flush()
   const restarted = new DocumentSession({ ui, recovery: new Recovery(dir, ui.error), notify: () => {} })
   await restarted.initialize()
   assert.deepEqual(restarted.doc.value, session.doc.value)
@@ -235,7 +242,7 @@ test('draft write failure reports an error and never suppresses the dirty guard'
   const { recovery, session, edit, errors, run, file } = await setup(t)
   recovery.file = file('missing/draft.json')
   edit('keep me')
-  await recovery.pending
+  await recovery.flush()
   assert.equal(errors.length, 1)
   assert.equal(session.dirty, true)
   assert.equal(await run('new'), false)

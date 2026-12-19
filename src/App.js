@@ -34,7 +34,7 @@ function DocumentEditor({ id, initialValue, onEdit }) {
 
   return (
     <Slate editor={editor} initialValue={initialValue} onChange={value => {
-      if (editor.operations.some(op => op.type !== 'set_selection')) onEdit(id, value)
+      if (editor.operations.some(op => op.type !== 'set_selection')) onEdit(id, editor.operations, value)
     }}>
       <Toolbar editor={editor} />
       <Editable

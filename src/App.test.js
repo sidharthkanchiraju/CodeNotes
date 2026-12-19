@@ -13,11 +13,12 @@ const mount = () => act(async () => { root.render(<React.StrictMode><App /></Rea
 beforeEach(() => {
   global.IS_REACT_ACT_ENVIRONMENT = true
   listeners = new Set()
-  state = { id: 1, value: [{ type: 'paragraph', children: [{ text: 'Start' }] }], refresh: 0 }
+  state = { id: 1, revision: 0, value: [{ type: 'paragraph', children: [{ text: 'Start' }] }], refresh: 0 }
   window.electronAPI = {
     initialize: jest.fn(async () => ({ state })),
     command: jest.fn(async () => true),
     edit: jest.fn(async () => {}),
+    onCommand: () => () => {},
     onDocument: callback => {
       listeners.add(callback)
       return () => listeners.delete(callback)

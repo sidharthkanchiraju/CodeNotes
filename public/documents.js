@@ -111,7 +111,7 @@ async function listDirectory(root, folder = root) {
     .sort((a, b) => a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'folder' ? -1 : 1)
 }
 
-// Coalesce intermediate keystrokes without letting an older write finish last.
+// Bound the age of the first unsaved edit even during continuous typing.
 class Recovery {
   constructor(dir, report) {
     this.file = path.join(dir, 'draft-v1.json')
@@ -138,7 +138,23 @@ class Recovery {
     }
   }
 
+  schedule(draft) {
+    this.latest = draft
+    clearTimeout(this.idle)
+    this.idle = setTimeout(() => this.flush(), 500)
+    this.deadline ??= setTimeout(() => this.flush(), 5000)
+  }
+
+  flush() {
+    return this.latest ? this.update(this.latest) : this.pending
+  }
+
+  // Explicit writes and clears supersede both timers. Serialize disk operations
+  // so a previous draft can never finish after a successful save or discard.
   update(draft) {
+    clearTimeout(this.idle)
+    clearTimeout(this.deadline)
+    this.latest = this.deadline = null
     const seq = ++this.sequence
     this.pending = this.pending.then(async () => {
       if (seq !== this.sequence) return false

@@ -1,4 +1,6 @@
 const path = require('node:path')
+const { isDeepStrictEqual } = require('node:util')
+const { replay } = require('./operations')
 const { paragraph, validate, plain, isNote, readDocument, serialize, atomicWrite } = require('./documents')
 
 const blank = () => ({ file: null, value: [paragraph('')] })
@@ -11,7 +13,8 @@ class DocumentSession {
     this.read = read
     this.write = write
     this.doc = blank()
-    this.baseline = JSON.stringify(this.doc.value)
+    this.baseline = this.doc.value
+    this.changed = new Set()
     this.id = 1
     this.revision = 0
     this.request = 0
@@ -22,7 +25,7 @@ class DocumentSession {
 
   state(includeValue = false) {
     return {
-      id: this.id, path: this.doc.file,
+      id: this.id, revision: this.revision, path: this.doc.file,
       name: this.doc.file ? path.basename(this.doc.file) : (this.doc.imported ? this.doc.imported + ' (copy)' : 'Untitled'),
       dirty: this.dirty, busy: this.busy, refresh: this.refresh,
       ...(includeValue ? { value: this.doc.value } : {})
@@ -53,24 +56,61 @@ class DocumentSession {
     return migrating
   }
 
-  track() {
-    this.notify(this.state())
-    return this.recovery.update(this.dirty ? { name: this.state().name, value: this.doc.value } : null)
+  draft() {
+    return this.dirty ? { name: this.state().name, value: this.doc.value } : null
   }
 
-  edit(id, value) {
-    if (id !== this.id) return
+  // Unchanged blocks share references with the saved snapshot. A structural
+  // operation can change indices, so rebuild the index only on those batches.
+  compare(changed) {
+    if (!this.baseline) return true // restored, detached draft
+    const { value } = this.doc
+    if (!changed) {
+      this.changed.clear()
+      changed = value.keys()
+    }
+    for (const i of changed) {
+      if (isDeepStrictEqual(value[i], this.baseline[i])) this.changed.delete(i)
+      else this.changed.add(i)
+    }
+    return value.length !== this.baseline.length || this.changed.size !== 0
+  }
+
+  accept(value, changed) {
     this.doc = { ...this.doc, value }
     this.revision++
-    this.dirty = JSON.stringify(value) !== this.baseline
-    this.track()
+    const wasDirty = this.dirty
+    this.dirty = this.compare(changed)
+    if (this.dirty !== wasDirty) this.notify(this.state())
+    if (this.dirty) this.recovery.schedule(this.draft())
+    else if (wasDirty) this.recovery.update(null)
+    return { status: 'ok', revision: this.revision }
+  }
+
+  applyOperations(id, base, operations) {
+    if (id !== this.id) return { status: 'stale' }
+    if (base !== this.revision) return { status: 'resync', revision: this.revision }
+    let result
+    try {
+      result = replay(this.doc.value, operations)
+    } catch {
+      return { status: 'resync', revision: this.revision }
+    }
+    return this.accept(result.value, result.changed)
+  }
+
+  resync(id, base, value) {
+    if (id !== this.id) return { status: 'stale' }
+    if (base !== this.revision) return { status: 'resync', revision: this.revision }
+    return this.accept(validate(value))
   }
 
   replace(doc) {
     this.id++
     this.revision++
     this.doc = doc
-    this.baseline = JSON.stringify(doc.value)
+    this.baseline = doc.value
+    this.changed.clear()
     this.dirty = false
     this.notify(this.state(true))
     return this.recovery.update(null)
@@ -102,10 +142,11 @@ class DocumentSession {
     }
     // Keep edits that arrived while the dialog or disk write was in progress.
     this.doc = { ...this.doc, file: target, version }
-    this.baseline = JSON.stringify(snapshot.value)
-    this.dirty = JSON.stringify(this.doc.value) !== this.baseline
+    this.baseline = snapshot.value
+    this.dirty = this.compare()
     this.refresh++
-    await this.track()
+    this.notify(this.state())
+    await this.recovery.update(this.draft())
     return !this.dirty
   }
 

@@ -90,7 +90,7 @@ function createWindow() {
     event.preventDefault()
     if (ctx.closing) return
     // Let pending renderer edits reach the main process before deciding.
-    if (ctx.ready && !win.webContents.isCrashed()) win.webContents.send('prepare-close')
+    if (ctx.ready && !win.webContents.isCrashed()) win.webContents.send('request-command', 'close')
     else if (ctx.initializing) finishClose(ctx)
     else {
       // No renderer session yet. Keep any existing recovery file.
@@ -98,8 +98,12 @@ function createWindow() {
       if (quitting) app.quit()
     }
   })
+  win.on('blur', () => recovery.flush())
   win.on('closed', () => { if (ctx === current) current = null })
-  win.webContents.on('render-process-gone', () => { ctx.ready = false })
+  win.webContents.on('render-process-gone', () => {
+    ctx.ready = false
+    recovery.flush()
+  })
   win.webContents.on('did-start-loading', () => { ctx.ready = false })
   win.webContents.on('will-navigate', event => event.preventDefault())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -128,8 +132,13 @@ handle('initialize', async (ctx, legacy) => {
   }
   return { state, consumed }
 })
-handle('edit', (ctx, id, value) => ctx.session.edit(id, value))
-handle('close-ready', ctx => finishClose(ctx))
+handle('edit', (ctx, id, base, operations) => ctx.session.applyOperations(id, base, operations))
+handle('resync', (ctx, id, base, value) => ctx.session.resync(id, base, value))
+handle('close-ready', (ctx, ready) => {
+  if (ready) return finishClose(ctx)
+  quitting = false
+  return false
+})
 handle('get-saved', ctx => ({ success: true, value: !ctx.session.dirty }))
 handle('command', async (ctx, action, file) => {
   if (!ctx.ready || ctx.closing || !['new', 'open', 'save', 'saveAs'].includes(action)) return false
@@ -174,7 +183,7 @@ function menu() {
       if (!current) {
         createWindow()
         if (action === 'open') current.openWhenReady = true
-      } else if (current.ready && !current.closing) current.session.command(action)
+      } else if (current.ready && !current.closing) current.win.webContents.send('request-command', action)
     }
   })
   return Menu.buildFromTemplate([

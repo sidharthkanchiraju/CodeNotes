@@ -25,7 +25,7 @@ if (!process.versions.electron) {
     fs.rmSync(profile, { recursive: true, force: true })
   }
 } else {
-  const { app, Menu, dialog, session } = require('electron')
+  const { app, Menu, dialog, session, ipcMain } = require('electron')
   const profile = process.env.MDCN_PROFILE
   assert.ok(profile && process.argv.includes('--user-data-dir=' + profile))
   const root = path.join(profile, 'Documents', 'MDCodeNotes')
@@ -58,6 +58,27 @@ if (!process.versions.electron) {
       console.error(error, messages)
       app.exit(1)
     }))
+  })
+  // Exercise the installed production handlers. Catch accidental full-value
+  // updates or silent resyncs even if the resulting file looks correct.
+  const handler = ipcMain.handle.bind(ipcMain)
+  let batches = 0
+  let resyncs = 0
+  let holdAck
+  ipcMain.handle = (name, fn) => handler(name, (event, ...args) => {
+    if (name === 'resync') resyncs++
+    if (name === 'edit') {
+      const [, revision, ops] = args
+      assert.equal(args.length, 3)
+      assert.ok(Number.isSafeInteger(revision))
+      assert.ok(ops.length && ops.every(op => op.path && op.type !== 'set_selection'))
+      batches++
+      if (holdAck) {
+        const result = fn(event, ...args)
+        return holdAck.then(() => result)
+      }
+    }
+    return fn(event, ...args)
   })
   require('../public/electron')
 
@@ -128,9 +149,18 @@ if (!process.versions.electron) {
     await until('Empty text opens', async () => !(await text()).trim())
     await click('plain.md')
     await until('Markdown opens', async () => (await text()) === '# Hello')
+    let release
+    holdAck = new Promise(resolve => { release = resolve })
     await insert('edited')
     await until('Typing marks dirty', async () => !(await saved()))
+    await insert('buffered')
+    await until('Second edit buffered', async () => (await text()).includes('buffered'))
     menu('Save')
+    await wait(100)
+    assert.equal(read('plain.md'), '# Hello')
+    holdAck = null
+    release()
+    await until('Save waits for pending IPC and includes the final edit', () => read('plain.md').includes('buffered'))
     await until('Save keeps Markdown text', () => read('plain.md').includes('edited') && !read('plain.md').startsWith('['))
     await until('Save clears dirty flag', saved)
     menu('New')
@@ -149,6 +179,9 @@ if (!process.versions.electron) {
     await cancel(() => win.close())
     await cancel(() => app.quit())
     console.log('PASS New, Open, window close and quit all honor Cancel')
+    assert.ok(batches >= 3)
+    assert.equal(resyncs, 0)
+    console.log('PASS Renderer transmits incremental edits without full resyncs')
     destination = 'copy.json'
     menu('Save As...')
     await until('Save As writes a separate file', () => fs.existsSync(file('copy.json')) && read('copy.json').includes('More'))

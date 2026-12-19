@@ -10,7 +10,8 @@
     "electron-dev": "ELECTRON_START_URL=http://localhost:3000 electron .",
     "dev": "concurrently \"npm start\" \"wait-on http://localhost:3000 && npm run electron-dev\"",
     "test": "node --test qa/*.test.cjs && react-scripts test --watchAll=false --runInBand --watchman=false",
-    "test:desktop": "npm run build && node qa/desktop.cjs"
+    "test:desktop": "npm run build && node qa/desktop.cjs",
+    "benchmark": "node qa/benchmark.cjs"
   },
   "dependencies": {
     "lucide-react": "^0.562.0",
