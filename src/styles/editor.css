@@ -1,0 +1,439 @@
+/*
+ * Note content. Scoped to [data-slate-editor] so it also styles the current
+ * App.js markup, which has no class names yet. `.mdn-editor` is the class to
+ * put on <Editable> after integration.
+ */
+
+[data-slate-editor] {
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  color: var(--color-text);
+  caret-color: var(--color-accent);
+  outline: none;
+  /* Long URLs and identifiers wrap instead of widening the page. */
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+[data-slate-editor] > :first-child {
+  margin-top: 0;
+}
+
+[data-slate-editor] p {
+  margin: 0 0 var(--space-3);
+}
+
+[data-slate-editor] h1,
+[data-slate-editor] h2,
+[data-slate-editor] h3 {
+  color: var(--color-text);
+  line-height: var(--leading-heading);
+}
+
+[data-slate-editor] h1 {
+  margin: var(--space-8) 0 var(--space-3);
+  font-size: var(--text-h1);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.015em;
+}
+
+[data-slate-editor] h2 {
+  margin: var(--space-6) 0 var(--space-2);
+  font-size: var(--text-h2);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.01em;
+}
+
+[data-slate-editor] h3 {
+  margin: var(--space-5) 0 var(--space-2);
+  font-size: var(--text-h3);
+  font-weight: var(--weight-semibold);
+}
+
+[data-slate-editor] blockquote {
+  margin: var(--space-5) 0;
+  padding: 2px 0 2px var(--space-4);
+  border-left: 3px solid var(--color-border-strong);
+  color: var(--color-text);
+}
+
+[data-slate-editor] ul,
+[data-slate-editor] ol {
+  margin: 0 0 var(--space-3);
+  padding-left: var(--space-6);
+}
+
+[data-slate-editor] li {
+  margin: var(--space-1) 0;
+  padding-left: var(--space-1);
+}
+
+[data-slate-editor] li::marker {
+  color: var(--color-text-muted);
+}
+
+[data-slate-editor] strong {
+  font-weight: var(--weight-semibold);
+}
+
+[data-slate-editor] s {
+  color: var(--color-text-muted);
+}
+
+[data-slate-editor] .mdn-inline-code {
+  padding: 2px 5px;
+  border-radius: var(--radius-xs);
+  background: var(--color-bg-inline-code);
+  color: var(--color-text-inline-code);
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* Placeholder from <Editable placeholder="…"> */
+[data-slate-editor] [data-slate-placeholder] {
+  color: var(--color-text-muted) !important;
+  opacity: 1 !important;
+  font-style: normal;
+  user-select: none;
+}
+
+/* ---- Code block cell ----------------------------------------------------- */
+
+[data-slate-editor] .mdn-code {
+  position: relative;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-code);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  font-size: var(--text-ui);
+  line-height: var(--leading-ui);
+  white-space: normal;
+  overflow-wrap: normal;
+  /* Never let a long line widen the note. */
+  max-width: 100%;
+  min-width: 0;
+}
+
+.mdn-code__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 34px;
+  padding: 0 6px 0 6px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--color-bg-code-header);
+  user-select: none;
+  white-space: nowrap;
+}
+
+.mdn-code__spacer {
+  flex: 1;
+  min-width: var(--space-2);
+}
+
+.mdn-code__run {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-accent);
+  font-size: 12px;
+  font-weight: var(--weight-medium);
+  transition: background-color var(--duration-base) var(--ease-standard), color var(--duration-base) var(--ease-standard);
+}
+
+.mdn-code__run:hover {
+  background: var(--color-accent-soft);
+}
+
+.mdn-code__run.is-running {
+  color: var(--color-text-muted);
+}
+
+.mdn-code__run.is-running:hover {
+  background: transparent;
+}
+
+.mdn-code__run[aria-disabled='true'] {
+  cursor: default;
+}
+
+.mdn-code__language {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  margin-left: 2px;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  transition: background-color var(--duration-base) var(--ease-standard), color var(--duration-base) var(--ease-standard);
+}
+
+.mdn-code__language:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text);
+}
+
+.mdn-code__language select {
+  height: 26px;
+  padding: 0 24px 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.mdn-code__language select:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.mdn-code__language .mdn-icon {
+  position: absolute;
+  right: 7px;
+  pointer-events: none;
+}
+
+.mdn-code__language option {
+  background: var(--color-bg-elevated);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+}
+
+.mdn-code .mdn-icon-button.is-copied {
+  color: var(--color-success);
+}
+
+.mdn-code__body {
+  display: flex;
+  min-width: 0;
+  padding: 10px 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+  line-height: var(--leading-code);
+}
+
+.mdn-code__gutter {
+  flex: none;
+  min-width: 42px;
+  padding: 0 14px 0 8px;
+  color: var(--color-line-number);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.mdn-code__scroller {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.mdn-code__surface {
+  position: relative;
+  display: inline-block;
+  min-width: 100%;
+  padding-right: var(--space-4);
+  vertical-align: top;
+}
+
+.mdn-code__highlight,
+.mdn-code__text {
+  display: block;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  line-height: inherit;
+  letter-spacing: 0;
+  tab-size: 4;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.mdn-code__highlight {
+  position: absolute;
+  inset: 0 var(--space-4) 0 0;
+  color: var(--color-text);
+  pointer-events: none;
+  user-select: none;
+}
+
+.mdn-code__line {
+  min-height: var(--leading-code);
+}
+
+/* The editable text sits on top, transparent, so the colors underneath show. */
+.mdn-code__text {
+  position: relative;
+  color: transparent;
+  caret-color: var(--color-text);
+  background: none;
+  border: 0;
+}
+
+.mdn-code__text *,
+.mdn-code__text code,
+.mdn-code__text strong,
+.mdn-code__text em,
+.mdn-code__text s {
+  font: inherit !important;
+  color: inherit !important;
+  background: none !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  text-decoration: none !important;
+}
+
+.mdn-code__text::selection,
+.mdn-code__text *::selection {
+  background: var(--color-selection);
+  color: transparent;
+}
+
+.mdn-tok-keyword { color: var(--syntax-keyword); }
+.mdn-tok-function { color: var(--syntax-function); }
+.mdn-tok-type { color: var(--syntax-type); }
+.mdn-tok-string { color: var(--syntax-string); }
+.mdn-tok-number { color: var(--syntax-number); }
+.mdn-tok-comment { color: var(--syntax-comment); font-style: italic; }
+.mdn-tok-builtin { color: var(--syntax-builtin); }
+.mdn-tok-operator { color: var(--syntax-operator); }
+.mdn-tok-decorator { color: var(--syntax-decorator); }
+.mdn-tok-property { color: var(--syntax-property); }
+.mdn-tok-variable { color: var(--syntax-builtin); }
+
+/* ---- Output -------------------------------------------------------------- */
+
+.mdn-output {
+  border-top: 1px solid var(--color-border-subtle);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  background: var(--color-bg-output);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: var(--leading-ui);
+  user-select: text;
+}
+
+.mdn-output__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 32px;
+  padding: 0 6px 0 8px;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.mdn-output__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 24px;
+  padding: 0 6px 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: var(--weight-medium);
+  transition: background-color var(--duration-base) var(--ease-standard), color var(--duration-base) var(--ease-standard);
+}
+
+.mdn-output__toggle:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text);
+}
+
+.mdn-output__chevron {
+  transition: transform var(--duration-base) var(--ease-standard);
+}
+
+.mdn-output__toggle[aria-expanded='true'] .mdn-output__chevron {
+  transform: rotate(90deg);
+}
+
+.mdn-output__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--color-text-muted);
+}
+
+.mdn-output__status[data-tone='success'] { color: var(--color-success); }
+.mdn-output__status[data-tone='danger'] { color: var(--color-danger); }
+
+.mdn-output__meta {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mdn-output__meta::before {
+  content: '·';
+  margin-right: var(--space-2);
+}
+
+.mdn-output__spacer {
+  flex: 1;
+}
+
+.mdn-output__body {
+  max-height: 320px;
+  overflow: auto;
+  padding: 0 var(--space-4) var(--space-3) 42px;
+  font-family: var(--font-mono);
+  font-size: var(--text-output);
+  line-height: var(--leading-output);
+}
+
+.mdn-output__body[hidden] {
+  display: none;
+}
+
+.mdn-output__stream {
+  margin: 0;
+  color: var(--color-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mdn-output__stream--error {
+  color: var(--color-danger);
+}
+
+.mdn-output__stream + .mdn-output__stream {
+  margin-top: var(--space-1);
+}
+
+.mdn-output__empty {
+  color: var(--color-text-muted);
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+
+/* ---- Width preference ----------------------------------------------------- */
+
+/* Set by useEditorWidth(): removes the readable-width limit. */
+html[data-editor-width='full'] .mdn-page,
+html[data-editor-width='full'] .mdn-editor {
+  max-width: none;
+}

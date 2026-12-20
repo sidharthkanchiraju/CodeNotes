@@ -1,83 +1,26 @@
-// imports from 'slate' and 'slate-react'
-import { Slate, Editable, withReact } from 'slate-react'
+// The editor's formatting UI.
+//
+// <Toolbar editor={editor} /> must be rendered inside <Slate>. It now renders
+// a floating toolbar that appears over a text selection (instead of a
+// permanent bar), installs the editor's keyboard shortcuts, and provides a
+// command palette (Mod+P). Each part can be switched off once App.js wires it
+// up another way; see FRONTEND_INTEGRATION.md.
 
-// Import the `Editor` and `Transforms` helpers from Slate.
-import { Editor, Transforms, Element, Node } from 'slate'
+import React from 'react';
+import { FloatingToolbar, TOOLBAR_GROUPS } from './components/editor/FloatingToolbar.js';
+import { EditorCommandPalette, useEditorShortcuts, getEditorCommands } from './components/editor/EditorCommands.js';
+import { initPreferences } from './components/preferences.js';
 
-import { File, Folder, Bold, Italic, Strikethrough, Heading1, Heading2, Heading3, CodeXml } from 'lucide-react';
+initPreferences();
 
-import { CustomEditor } from './editorChanges.js';
-
-const Toolbar = ({ editor }) => {
+const Toolbar = ({ editor, floating = true, shortcuts = true, commandPalette = true, extraCommands }) => {
+  useEditorShortcuts(editor, shortcuts);
   return (
-    <div style={{
-      display: 'flex', margin: 'auto', padding: '8px 6px', borderRadius: '8px', backgroundColor: '#e0e0e0', gap: '8px', width: 'fit-content'
-    }}>
-      <button
-        style={{ flex: 1, backgroundColor: 'transparent', border: 'none', cursor: 'pointer', borderRadius: '4px' }}
-        onMouseDown={event => {
-          event.preventDefault()
-          CustomEditor.toggleBoldMark(editor)
-        }}
-      >
-        <Bold size={20} strokeWidth={3} />
-      </button>
-      <button
-        style={{ flex: 1, backgroundColor: 'transparent', border: 'none', cursor: 'pointer', borderRadius: '4px' }}
-        onMouseDown={event => {
-          event.preventDefault()
-          CustomEditor.toggleItalicMark(editor)
-        }}
-      >
-        <Italic size={20} />
-      </button>
-      <button
-        style={{ flex: 1, backgroundColor: 'transparent', border: 'none', cursor: 'pointer', borderRadius: '4px' }}
-        onMouseDown={event => {
-          event.preventDefault()
-          CustomEditor.toggleStrikethroughMark(editor)
-        }}
-      >
-        <Strikethrough size={20} />
-      </button>
-      <button
-        style={{ flex: 1, backgroundColor: 'transparent', border: 'none', cursor: 'pointer', borderRadius: '4px' }}
-        onMouseDown={event => {
-          event.preventDefault()
-          CustomEditor.toggleHeading(editor, 1)
-        }}
-      >
-        <Heading1 size={20} />
-      </button>
-      <button
-        style={{ flex: 1, backgroundColor: 'transparent', border: 'none', cursor: 'pointer', borderRadius: '4px' }}
-        onMouseDown={event => {
-          event.preventDefault()
-          CustomEditor.toggleHeading(editor, 2)
-        }}
-      >
-        <Heading2 size={20} />
-      </button>
-      <button
-        style={{ flex: 1, backgroundColor: 'transparent', border: 'none', cursor: 'pointer', borderRadius: '4px' }}
-        onMouseDown={event => {
-          event.preventDefault()
-          CustomEditor.toggleHeading(editor, 3)
-        }}
-      >
-        <Heading3 size={20} />
-      </button>
-      <button
-        style={{ flex: 1, backgroundColor: 'transparent', border: 'none', cursor: 'pointer', borderRadius: '4px' }}
-        onMouseDown={event => {
-          event.preventDefault()
-          CustomEditor.toggleCodeBlock(editor)
-        }}
-      >
-        <CodeXml size={20} />
-      </button>
-    </div>
-  )
-}
+    <>
+      <FloatingToolbar enabled={floating} />
+      {commandPalette && <EditorCommandPalette editor={editor} extraCommands={extraCommands} />}
+    </>
+  );
+};
 
-export { Toolbar };
+export { Toolbar, FloatingToolbar, TOOLBAR_GROUPS, getEditorCommands };

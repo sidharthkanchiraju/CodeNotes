@@ -1,0 +1,198 @@
+/*
+ * MDCodeNotes design tokens.
+ *
+ * Dark is the default theme. Set data-theme="light" on <html> for the light
+ * theme; useTheme() in src/components/ThemeProvider.js does this and resolves
+ * the "system" preference. Every color the UI uses is a variable here, so a
+ * custom theme only has to override this file's values.
+ */
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --color-bg: #1e1e1e;
+  --color-bg-sidebar: #181818;
+  --color-bg-elevated: #252525;
+  --color-bg-hover: #2a2a2a;
+  --color-bg-active: #2c2838;
+  --color-bg-code: #191919;
+  --color-bg-code-header: #1b1b1b;
+  --color-bg-output: #161616;
+  --color-bg-inline-code: #2a2a2a;
+  --color-scrim: rgba(0, 0, 0, 0.4);
+
+  /* Lines */
+  --color-border: #303030;
+  --color-border-subtle: #262626;
+  --color-border-strong: #3a3a3a;
+
+  /* Text. --color-text-faint is for icons and rules only: it is below 4.5:1. */
+  --color-text: #dcdcdc;
+  --color-text-nav: #c4c4c4;
+  --color-text-muted: #999999;
+  --color-text-faint: #6f6f6f;
+  --color-text-active: #ece6ff;
+  --color-text-inline-code: #cdbcff;
+  --color-line-number: #858585;
+
+  /* Accent and status */
+  --color-accent: #a78bfa;
+  --color-accent-soft: rgba(167, 139, 250, 0.14);
+  --color-selection: rgba(167, 139, 250, 0.3);
+  --color-focus: #a78bfa;
+  --color-success: #6cc58f;
+  --color-danger: #f07a7a;
+  --color-warning: #e5b567;
+
+  /* Floating layers */
+  --color-tooltip-bg: #333333;
+  --color-tooltip-text: #ececec;
+  --shadow-floating: 0 8px 24px rgba(0, 0, 0, 0.5), 0 0 0 1px #363636;
+  --color-scrollbar: rgba(255, 255, 255, 0.14);
+  --color-scrollbar-hover: rgba(255, 255, 255, 0.24);
+
+  /* Syntax highlighting */
+  --syntax-keyword: #c4a1ff;
+  --syntax-function: #e6cd8a;
+  --syntax-type: #6fd3bd;
+  --syntax-string: #e3a07a;
+  --syntax-number: #a9d39e;
+  --syntax-comment: #7d887d;
+  --syntax-builtin: #7cc4f8;
+  --syntax-operator: #bdbdbd;
+  --syntax-decorator: #e6cd8a;
+  --syntax-property: #9cdcfe;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+
+  --color-bg: #ffffff;
+  --color-bg-sidebar: #f6f6f6;
+  --color-bg-elevated: #ffffff;
+  --color-bg-hover: #ebebeb;
+  --color-bg-active: #ebe6fb;
+  --color-bg-code: #f8f8f9;
+  --color-bg-code-header: #f3f3f5;
+  --color-bg-output: #fbfbfb;
+  --color-bg-inline-code: #f2f0f7;
+  --color-scrim: rgba(0, 0, 0, 0.18);
+
+  --color-border: #e2e2e2;
+  --color-border-subtle: #ececec;
+  --color-border-strong: #d4d4d4;
+
+  --color-text: #222222;
+  --color-text-nav: #3a3a3a;
+  --color-text-muted: #626262;
+  --color-text-faint: #8a8a8a;
+  --color-text-active: #3d2a8a;
+  --color-text-inline-code: #6a3fc0;
+  --color-line-number: #707070;
+
+  --color-accent: #6d4fd8;
+  --color-accent-soft: rgba(109, 79, 216, 0.1);
+  --color-selection: rgba(109, 79, 216, 0.2);
+  --color-focus: #6d4fd8;
+  --color-success: #1d7a46;
+  --color-danger: #c23b3b;
+  --color-warning: #8a5a00;
+
+  --color-tooltip-bg: #2b2b2b;
+  --color-tooltip-text: #f5f5f5;
+  --shadow-floating: 0 6px 20px rgba(0, 0, 0, 0.1), 0 0 0 1px #e2e2e2;
+  --color-scrollbar: rgba(0, 0, 0, 0.16);
+  --color-scrollbar-hover: rgba(0, 0, 0, 0.28);
+
+  --syntax-keyword: #7a3fc4;
+  --syntax-function: #7a5a12;
+  --syntax-type: #1f7a8c;
+  --syntax-string: #a4461d;
+  --syntax-number: #16794f;
+  --syntax-comment: #6b7280;
+  --syntax-builtin: #1b67a8;
+  --syntax-operator: #555555;
+  --syntax-decorator: #7a5a12;
+  --syntax-property: #0f5f8c;
+}
+
+:root {
+  /* Typography: system fonts keep the app native and offline. */
+  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, 'Cascadia Code', 'JetBrains Mono',
+    Consolas, 'Liberation Mono', monospace;
+
+  --text-xs: 11px;
+  --text-sm: 11.5px;
+  --text-tab: 12.5px;
+  --text-ui: 13px;
+  --text-ui-lg: 14px;
+  --text-code: 13px;
+  --text-output: 12.5px;
+  --text-body: 16px;
+  --text-h3: 17px;
+  --text-h2: 21px;
+  --text-h1: 26px;
+  --text-title: 32px;
+
+  --leading-ui: 1.4;
+  --leading-body: 1.7;
+  --leading-heading: 1.3;
+  --leading-code: 21px;
+  --leading-output: 20px;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* Space: 4 px grid */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-14: 56px;
+
+  /* Shape */
+  --radius-xs: 4px;
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 8px;
+
+  /* Motion: short and only on color, opacity and small rotations */
+  --duration-fast: 100ms;
+  --duration-base: 140ms;
+  --duration-slow: 180ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Layout */
+  --titlebar-height: 40px;
+  --rail-width: 44px;
+  --sidebar-width: 260px;
+  --sidebar-min-width: 200px;
+  --sidebar-max-width: 480px;
+  --tab-height: 31px;
+  --row-height: 26px;
+  --breadcrumb-height: 38px;
+  --statusbar-height: 24px;
+  --editor-max-width: 720px;
+  --editor-padding-x: 56px;
+  --control-sm: 24px;
+  --control-md: 26px;
+  --control-lg: 32px;
+
+  /* Stacking */
+  --z-sticky: 10;
+  --z-overlay: 20;
+  --z-floating: 40;
+  --z-modal: 50;
+  --z-tooltip: 60;
+}
