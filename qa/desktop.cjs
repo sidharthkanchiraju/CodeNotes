@@ -62,10 +62,12 @@ if (!process.versions.electron) {
   // Exercise the installed production handlers. Catch accidental full-value
   // updates or silent resyncs even if the resulting file looks correct.
   const handler = ipcMain.handle.bind(ipcMain)
+  let runs = 0
   let batches = 0
   let resyncs = 0
   let holdAck
   ipcMain.handle = (name, fn) => handler(name, (event, ...args) => {
+    if (name === 'run-command') runs++
     if (name === 'resync') resyncs++
     if (name === 'edit') {
       const [, revision, ops] = args
@@ -88,8 +90,8 @@ if (!process.versions.electron) {
     const editor = 'document.querySelector("[data-slate-editor]")'
     const text = () => js(editor + '?.innerText')
     const saved = () => js('window.electronAPI.getSaved().then(s => s.value)')
-    const click = name => js('Array.from(document.querySelectorAll("button")).find(b => b.textContent === ' +
-      JSON.stringify(name) + ').click()')
+    const click = name => js(`Array.from(document.querySelectorAll('button,[role=treeitem]'))
+      .find(el => (el.getAttribute('aria-label') || el.title || el.textContent) === ${JSON.stringify(name)}).click()`)
     const menu = label => Menu.getApplicationMenu().items.find(item => item.label === 'File')
       .submenu.items.find(item => item.label === label).click()
     const insert = async value => {
@@ -123,13 +125,23 @@ if (!process.versions.electron) {
       return
     }
     // Exercise only a hard-coded harmless program and only inside this profile.
-    if (spawnSync('python3', ['--version']).status === 0) {
+    const python = spawnSync('python3', ['--version']).status === 0
+    if (python) {
       const script = await js(`window.api.saveFile('script.py', 'print(101+202)')`)
       assert.equal(script.path, path.join(profile, 'script.py'))
       const output = await js('window.api.runCommand(' + JSON.stringify('python3 "' + script.path + '"') + ')')
       assert.equal(output.stdout.trim(), '303')
       console.log('PASS Existing Python bridge runs a disposable local script')
     }
+    const rich = [
+      { type: 'blockquote', children: [{ text: 'quoted', italic: true }] },
+      { type: 'numbered-list', children: [
+        { type: 'list-item', children: [{ text: 'item', code: true }] }
+      ] },
+      { type: 'code', language: 'javascript', children: [{ text: 'const x = 42' }] }
+    ]
+    put('rich.json', JSON.stringify(rich))
+    put('script.json', JSON.stringify([{ type: 'code', children: [{ text: 'print(101+202)' }] }]))
     put('A.txt', 'Alpha')
     put('Folder/child.md', 'child')
     put('empty.txt', '')
@@ -139,6 +151,46 @@ if (!process.versions.electron) {
     await until('Refresh lists new notes', () => js('document.body.innerText.includes("A.txt")'))
     await click('Folder')
     await until('Expanded folder shows child', () => js('document.body.innerText.includes("child.md")'))
+    await click('script.json')
+    const runButton = 'document.querySelector(".mdn-code__run")'
+    await until('Legacy code defaults to runnable Python', () => js('!!' + runButton))
+    const before = runs
+    await js(runButton + '.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 2 }))')
+    await wait(150)
+    assert.equal(runs, before)
+    console.log('PASS Secondary click does not run code')
+    if (python) {
+      await js(runButton + '.click()')
+      await until('Run displays Python output', () => js('document.querySelector(".mdn-output__stream")?.textContent === "303"'))
+      assert.equal(runs, before + 1)
+      assert.equal(await saved(), true)
+    }
+    await click('rich.json')
+    const listText = editor + '.querySelector("ol li code [data-slate-string]")'
+    await until('Rich note renders quote, list, inline code and language', () => js(
+      `!!${listText} && !!${editor}.querySelector("blockquote em") &&
+        ${editor}.querySelector("pre select")?.value === "javascript"`))
+    await js(`${editor}.focus(); window.getSelection().collapse(${listText}.firstChild, 4)`)
+    await wait(100)
+    wc.insertText('!')
+    await until('Nested list typing reaches the dirty indicator', () => js(
+      `${listText}.textContent === 'item!' && !!document.querySelector('.mdn-save[data-state=unsaved]')`))
+    await js(`{ const select = ${editor}.querySelector('pre select')
+      select.value = 'typescript'
+      select.dispatchEvent(new Event('change', { bubbles: true })) }`)
+    await until('Language picker updates the code cell', () => js(
+      `${editor}.querySelector('pre').dataset.language === 'typescript'`))
+    await click('Save')
+    await until('Header Save clears the dirty indicator', saved)
+    rich[1].children[0].children[0].text += '!'
+    rich[2].language = 'typescript'
+    assert.deepEqual(JSON.parse(read('rich.json')), rich)
+    await click('New note')
+    await until('Tab New clears rich content', async () => !(await text()).trim())
+    await click('rich.json')
+    await until('Reopening preserves the list, marks and language', () => js(
+      `${listText}?.textContent === 'item!' && ${editor}.querySelector('pre select')?.value === 'typescript'`))
+    assert.equal(resyncs, 0)
     menu('Open...')
     await until('Native Open selects file', async () => (await text()) === 'Alpha')
     assert.equal(await saved(), true)

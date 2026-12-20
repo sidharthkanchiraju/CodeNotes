@@ -1,91 +1,80 @@
-import React, { useState, useCallback } from 'react'
+import React, { useLayoutEffect, useState } from 'react'
 import { createEditor } from 'slate'
 import { Slate, Editable, withReact } from 'slate-react'
-import { Transforms } from 'slate'
+import { Files, FolderOpen, Save, SaveAll } from 'lucide-react'
 import { useDocument } from './hooks/useDocument'
-
-import { FileExplorer } from './fileexplorer.js';
-import { CustomEditor, withCodeBlocks, CodeElement, DefaultElement, Leaf } from './editorChanges.js';
-import { Toolbar } from './toolbar.js';
+import { FileExplorer } from './fileexplorer'
+import { withCodeBlocks, renderElement, renderLeaf, handleEditorKeyDown } from './editorChanges'
+import { Toolbar } from './toolbar'
+import {
+  AppShell, DocumentHeader, DocumentTabs, DocumentTitle, EditorCanvas,
+  IconButton, IconRail, StatusBar, ThemeToggle
+} from './components'
 
 // A fresh Slate instance per document prevents selection, undo state and
-// queued operations from crossing file boundaries.
-function DocumentEditor({ id, initialValue, onEdit }) {
+// queued operations from crossing file boundaries. Save As keeps the same id.
+function DocumentEditor({ note, actions, commands }) {
   const [editor] = useState(() => withCodeBlocks(withReact(createEditor())))
-
-  const renderElement = useCallback(props => {
-    switch (props.element.type) {
-      case 'code':
-        return <CodeElement {...props} />
-      case 'heading1':
-        return <h1 {...props.attributes}>{props.children}</h1>
-      case 'heading2':
-        return <h2 {...props.attributes}>{props.children}</h2>
-      case 'heading3':
-        return <h3 {...props.attributes}>{props.children}</h3>
-      default:
-        return <DefaultElement {...props} />
-    }
-  }, []);
-
-  const renderLeaf = useCallback(props => {
-    return <Leaf {...props} />
-  }, []);
-
+  useLayoutEffect(() => {
+    // Save As can change the format without replacing this editor or its history.
+    editor.literalText = /\.(md|markdown|txt)$/i.test(note.path || '')
+  }, [editor, note.path])
   return (
-    <Slate editor={editor} initialValue={initialValue} onChange={value => {
-      if (editor.operations.some(op => op.type !== 'set_selection')) onEdit(id, editor.operations, value)
+    <Slate editor={editor} initialValue={note.value} onChange={value => {
+      if (editor.operations.some(op => op.type !== 'set_selection')) {
+        actions.edit(note.id, editor.operations, value)
+      }
     }}>
-      <Toolbar editor={editor} />
-      <Editable
-        editor={editor}
-        renderElement={renderElement}
-        renderLeaf={renderLeaf}
-        style={{
-          padding: '15px',
-          border: '1px solid #ccc',
-          minHeight: '150px',
-          margin: '10px',
-          outline: 'none'
-        }}
-        onKeyDown={event => {
-          if (event.shiftKey && event.key === 'Enter') {
-            event.preventDefault();
-            Transforms.insertNodes(editor, {
-              type: 'paragraph',
-              children: [{ text: '' }],
-            });
-          }
-
-          if (!event.ctrlKey) return;
-
-          switch (event.key) {
-            case '`':
-              event.preventDefault();
-              CustomEditor.toggleCodeBlock(editor);
-              break;
-            case 'b':
-              event.preventDefault();
-              CustomEditor.toggleBoldMark(editor);
-              break;
-          }
-        }}
-      />
+      <Toolbar editor={editor} shortcuts={false} extraCommands={commands} />
+      <EditorCanvas title={<DocumentTitle value={note.name} />}>
+        <Editable
+          className="mdn-editor"
+          aria-label="Note"
+          placeholder="Start writing…"
+          renderElement={renderElement}
+          renderLeaf={renderLeaf}
+          spellCheck
+          onKeyDown={event => handleEditorKeyDown(editor, event)}
+        />
+      </EditorCanvas>
     </Slate>
   )
 }
 
 function App() {
   const { document: note, actions, error } = useDocument()
+  const [sidebarOpen, setSidebarOpen] = useState(true)
   if (!note?.value) return <div role="status">{error || 'Opening notes…'}</div>
+  const commands = [
+    { id: 'file.new', label: 'New note', shortcut: 'Mod+N', run: actions.newDocument },
+    { id: 'file.open', label: 'Open note', shortcut: 'Mod+O', run: actions.open, icon: FolderOpen },
+    { id: 'file.save', label: 'Save', shortcut: 'Mod+S', run: actions.save, icon: Save },
+    { id: 'file.saveAs', label: 'Save As', shortcut: 'Mod+Shift+S', run: actions.saveAs, icon: SaveAll }
+  ].map(command => ({ ...command, group: 'File', disabled: note.busy }))
+
   return (
-    <div style={{ display: 'flex' }}>
-      <FileExplorer activePath={note.path} refresh={note.refresh} onFileClick={actions.open} />
-      <div style={{ flex: 1, minWidth: 0, padding: '20px', overflowWrap: 'anywhere' }}>
-        {error && <div role="alert">{error}</div>}
-        <DocumentEditor key={note.id} id={note.id} initialValue={note.value} onEdit={actions.edit} />
-      </div>
-    </div>
+    <AppShell
+      sidebarOpen={sidebarOpen}
+      onSidebarOpenChange={setSidebarOpen}
+      rail={<IconRail items={[{ id: 'files', label: 'Files', icon: Files }]}
+        activeId={sidebarOpen ? 'files' : null} onSelect={() => setSidebarOpen(open => !open)}
+        footer={<ThemeToggle />} />}
+      sidebarLabel="File explorer"
+      sidebar={<FileExplorer activePath={note.path} dirty={note.dirty}
+        refresh={note.refresh} onFileClick={actions.open} />}
+      tabs={<DocumentTabs tabs={[{ id: note.id, title: note.name, dirty: note.dirty }]}
+        activeId={note.id} onNew={actions.newDocument} />}
+      header={<DocumentHeader
+        breadcrumbs={(note.path || note.name || 'Untitled').split(/[\\/]/).filter(Boolean)
+          .slice(-2).map(label => ({ label }))}
+        actions={commands.filter(command => command.icon).map(({ id, icon, label, shortcut, run, disabled }) =>
+          <IconButton key={id} icon={icon} label={label} shortcut={shortcut} onClick={run} disabled={disabled} />
+        )} />}
+      statusBar={<StatusBar save={{ state: error ? 'error' : note.dirty ? 'unsaved' : 'saved', message: error }} />}
+    >
+      {error && <div role="alert">{error}</div>}
+      <DocumentEditor key={note.id} note={note} actions={actions} commands={commands} />
+    </AppShell>
   )
 }
 

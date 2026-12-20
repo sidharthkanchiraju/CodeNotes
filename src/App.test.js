@@ -4,7 +4,7 @@ import App from './App'
 
 let container, root, listeners, state
 const click = async text => {
-  const button = [...container.querySelectorAll('button')].find(el => el.textContent === text)
+  const button = [...container.querySelectorAll('button,[role=treeitem]')].find(el => el.textContent === text || el.getAttribute('aria-label') === text)
   await act(async () => { button.click() })
 }
 const file = name => ({ type: 'file', name, path: '/notes/' + name })
@@ -76,7 +76,7 @@ test('a save refreshes the list, read errors can be retried and empty state is v
   await click('Refresh')
   expect(container.querySelector('[role=alert]').textContent).toContain('No access')
   window.api.readDirectory.mockResolvedValueOnce({ success: true, files: [] })
-  await click('Retry')
+  await click('Try again')
   expect(container.textContent).toContain('No notes')
 })
 
@@ -84,4 +84,34 @@ test('disabled localStorage cannot stop the editor opening', async () => {
   jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw Error('Storage unavailable') })
   await mount()
   expect(container.textContent).toContain('Start')
+})
+
+test('the workspace routes each file control once and displays the current session', async () => {
+  state.name = 'Draft.md'
+  state.path = '/notes/Draft.md'
+  await mount()
+  for (const label of ['New note', 'Open note', 'Save', 'Save As']) await click(label)
+  expect(window.electronAPI.command.mock.calls).toEqual([
+    ['new', undefined], ['open', undefined], ['save', undefined], ['saveAs', undefined]
+  ])
+  await act(async () => listeners.forEach(fn => fn({ dirty: true, busy: true })))
+  expect(container.querySelector('[role=tab]').textContent).toContain('Draft.md')
+  expect(container.querySelector('[data-state=unsaved]')).toBeTruthy()
+  expect(container.querySelector('[aria-label=Save]').disabled).toBe(true)
+  await act(async () => listeners.forEach(fn => fn({ name: 'Copy.json', dirty: false, busy: false })))
+  expect(container.querySelector('[role=tab]').textContent).toBe('Copy.json')
+  expect(container.querySelector('[data-state=saved]')).toBeTruthy()
+  expect(window.electronAPI.edit).not.toHaveBeenCalled()
+})
+
+test('one unreadable folder leaves sibling notes usable and supports retry', async () => {
+  await mount()
+  window.api.readDirectory.mockRejectedValueOnce(Error('No access'))
+  await click('Folder')
+  expect(container.querySelector('[role=alert]').textContent).toContain('No access')
+  await click('A.txt')
+  expect(window.electronAPI.command).toHaveBeenCalledWith('open', '/notes/A.txt')
+  await click('Try again')
+  expect(container.textContent).toContain('Child.md')
+  expect(container.querySelector('[role=alert]')).toBeNull()
 })

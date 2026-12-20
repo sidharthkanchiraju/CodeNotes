@@ -1,91 +1,91 @@
-import React, { useCallback, useEffect, useState } from 'react'
-import { ChevronRight, ChevronDown, File, Folder } from 'lucide-react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { FolderOpen, RefreshCw } from 'lucide-react'
+import { FileTree, SidebarPanel } from './components'
 
-function Directory({ path, level = 0, refresh, ...props }) {
-  const [files, setFiles] = useState(null)
+// Keep pending reads across expansion changes. Refresh and workspace changes
+// start a new cache so late results from an old directory cannot replace it.
+function Directory({ folder, refresh, onRetry, ...props }) {
+  const [expanded, setExpanded] = useState(new Set())
+  const [items, setItems] = useState([])
   const [error, setError] = useState('')
-  const [retry, setRetry] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const cache = useMemo(() => new Map(), [folder, refresh])
 
   useEffect(() => {
     let active = true
+    async function read(path) {
+      if (!cache.has(path)) cache.set(path, window.api.readDirectory(path))
+      const result = await cache.get(path)
+      if (!result.success) throw Error(result.error)
+      return Promise.all(result.files.map(async file => {
+        const item = { ...file, id: file.path }
+        if (file.type === 'folder' && expanded.has(file.path)) {
+          try {
+            item.children = await read(file.path)
+          } catch (reason) {
+            // A single inaccessible folder must not hide its siblings.
+            if (active) setError(file.name + ' — ' + reason.message)
+          }
+        }
+        return item
+      }))
+    }
+    setLoading(true)
     setError('')
-    window.api.readDirectory(path).then(result => {
-      if (!active) return
-      if (result.success) setFiles(result.files)
-      else setError(result.error)
-    }).catch(reason => { if (active) setError(reason.message) })
+    read(folder).then(files => { if (active) setItems(files) })
+      .catch(reason => {
+        if (active) {
+          setItems([])
+          setError(reason.message)
+        }
+      })
+      .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [path, refresh, retry])
+  }, [folder, expanded, cache])
 
-  if (error) return <div role="alert">{error} <button onClick={() => setRetry(n => n + 1)}>Retry</button></div>
-  if (!files) return <div role="status">Loading…</div>
-  if (!files.length) return <div style={{ paddingLeft: level * 20 + 10 }}>No notes</div>
-  return files.map(item => (
-    <FileTreeItem key={item.path} item={item} level={level} refresh={refresh} {...props} />
-  ))
+  return <>
+    {error && <div className="mdn-tree__message" role="alert">
+      {error} <button className="mdn-button" onClick={onRetry}>Try again</button>
+    </div>}
+    <FileTree items={items} loading={loading} expandedIds={expanded}
+      onExpandedChange={setExpanded} emptyState={!error && <div className="mdn-tree__message">No notes</div>}
+      {...props} />
+  </>
 }
 
-function FileTreeItem({ item, level = 0, onFileClick, activePath, refresh }) {
-  const [expanded, setExpanded] = useState(false)
-  const folder = item.type === 'folder'
-  return (
-    <div>
-      <button
-        type="button"
-        aria-expanded={folder ? expanded : undefined}
-        aria-current={activePath === item.path ? 'page' : undefined}
-        onClick={() => folder ? setExpanded(value => !value) : onFileClick(item.path)}
-        style={{
-          padding: '5px 10px', paddingLeft: level * 20 + 10,
-          cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px',
-          border: 0, width: '100%', textAlign: 'left', font: 'inherit',
-          overflowWrap: 'anywhere', backgroundColor: activePath === item.path ? '#eee' : 'transparent'
-        }}
-      >
-        {folder && (expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />)}
-        {folder ? <Folder size={16} /> : <File size={16} />}
-        <span>{item.name}</span>
-      </button>
-      {folder && expanded && (
-        <Directory path={item.path} level={level + 1} onFileClick={onFileClick}
-          activePath={activePath} refresh={refresh} />
-      )}
-    </div>
-  )
-}
-
-function FileExplorer({ onFileClick, activePath, refresh = 0 }) {
+export function FileExplorer({ onFileClick, activePath, dirty, refresh = 0 }) {
   const [folder, setFolder] = useState('')
   const [error, setError] = useState('')
   const [manual, setManual] = useState(0)
-  const workspace = useCallback(async choose => {
+  const reload = () => setManual(n => n + 1)
+  const chooseFolder = async () => {
     try {
-      const path = await window.api.workspace(choose)
+      const path = await window.api.workspace(true)
       if (path) {
         setError('')
         setFolder(path)
-        setManual(n => n + 1)
+        reload()
       }
     } catch (reason) { setError(reason.message) }
+  }
+
+  useEffect(() => {
+    let active = true
+    window.api.workspace(false).then(path => {
+      if (active) setFolder(previous => previous || path)
+    }).catch(reason => { if (active) setError(reason.message) })
+    return () => { active = false }
   }, [])
 
-  useEffect(() => { workspace(false) }, [workspace])
-
   return (
-    <div style={{
-      width: '250px', height: '100vh', borderRight: '1px solid #ccc',
-      overflowY: 'auto', backgroundColor: '#fafafa', overflowWrap: 'anywhere'
-    }}>
-      <div style={{ padding: '10px', fontWeight: 'bold', borderBottom: '1px solid #ccc' }}>
-        Explorer{' '}
-        <button onClick={() => workspace(true)} title={folder}>Open Folder</button>{' '}
-        <button onClick={() => setManual(n => n + 1)}>Refresh</button>
-      </div>
+    <SidebarPanel title={folder.split(/[\\/]/).filter(Boolean).pop() || 'Explorer'} actions={[
+      { id: 'open', label: 'Open Folder', icon: FolderOpen, onClick: chooseFolder },
+      { id: 'refresh', label: 'Refresh', icon: RefreshCw, onClick: reload }
+    ]}>
       {error && <div role="alert">{error}</div>}
-      {folder && <Directory key={folder} path={folder} onFileClick={onFileClick}
-        activePath={activePath} refresh={refresh + manual} />}
-    </div>
+      {folder && <Directory key={folder} folder={folder} refresh={refresh + manual}
+        activeId={activePath} dirtyIds={dirty && activePath ? [activePath] : []}
+        onRetry={reload} onOpen={item => onFileClick(item.path)} />}
+    </SidebarPanel>
   )
 }
-
-export { FileExplorer, FileTreeItem }

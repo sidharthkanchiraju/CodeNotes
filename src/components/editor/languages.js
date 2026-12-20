@@ -1,14 +1,6 @@
-// Languages a code block can be set to. Highlighting works for all of them;
-// whether a language can run depends on the CodeRunner (see CodeRunner.js).
+import schema from '../../services/schema'
 
-export const LANGUAGES = [
-  { id: 'python', label: 'Python' },
-  { id: 'javascript', label: 'JavaScript' },
-  { id: 'typescript', label: 'TypeScript' },
-  { id: 'json', label: 'JSON' },
-  { id: 'bash', label: 'Shell' },
-  { id: 'plain', label: 'Plain text' },
-];
+export const { LANGUAGES } = schema
 
 const ALIASES = {
   py: 'python',
@@ -31,10 +23,10 @@ const ALIASES = {
 
 /** Map a language name or alias to one of LANGUAGES. Older notes have no language: they were Python. Unknown names become plain text. */
 export function normalizeLanguage(language) {
-  if (!language) return 'python';
+  if (!language) return schema.DEFAULT_CODE_LANGUAGE;
   const id = String(language).trim().toLowerCase();
   if (LANGUAGES.some((l) => l.id === id)) return id;
-  if (ALIASES[id]) return ALIASES[id];
+  if (Object.prototype.hasOwnProperty.call(ALIASES, id)) return ALIASES[id];
   return 'plain';
 }
 

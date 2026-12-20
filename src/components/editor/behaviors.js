@@ -137,7 +137,7 @@ export function withEditorBehaviors(editor) {
       const atStart = Editor.isStart(editor, selection.anchor, path);
 
       // ``` or ```python then Enter starts a code block.
-      if (type === BLOCK.PARAGRAPH) {
+      if (!editor.literalText && type === BLOCK.PARAGRAPH) {
         const fence = text.match(FENCE);
         if (fence) return convertFenceToCode(editor, path, fence[1]);
       }
@@ -212,7 +212,7 @@ export function withEditorBehaviors(editor) {
 
   editor.insertText = (text, options) => {
     const { selection } = editor;
-    if ((options && options.at) || !selection || !Range.isCollapsed(selection) || codeAbove()) {
+    if (editor.literalText || (options && options.at) || !selection || !Range.isCollapsed(selection) || codeAbove()) {
       insertText(text, options);
       return;
     }
@@ -226,7 +226,7 @@ export function withEditorBehaviors(editor) {
           const start = Editor.start(editor, path);
           const prefixRange = { anchor: start, focus: selection.anchor };
           const prefix = Editor.string(editor, prefixRange);
-          if (BLOCK_SHORTCUTS[prefix]) {
+          if (Object.prototype.hasOwnProperty.call(BLOCK_SHORTCUTS, prefix)) {
             applyBlockShortcut(editor, prefixRange, BLOCK_SHORTCUTS[prefix]);
             return;
           }
