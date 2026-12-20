@@ -3,32 +3,9 @@ const path = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
 
 const extensions = ['json', 'md', 'markdown', 'txt']
-const blockTypes = new Set(['paragraph', 'heading1', 'heading2', 'heading3', 'code'])
-const marks = ['bold', 'italic', 'strikethrough']
+const { paragraph, validate, plain } = require('../src/services/schema')
 const fingerprint = bytes => createHash('sha256').update(bytes).digest('hex')
-const paragraph = text => ({ type: 'paragraph', children: [{ text }] })
 const isNote = file => path.extname(file).toLowerCase() === '.json'
-
-function validate(value) {
-  const invalid = () => { throw new Error('Invalid note. Expected a non-empty array of text blocks.') }
-  if (!Array.isArray(value) || !value.length) invalid()
-  for (const block of value) {
-    // Older versions unset the paragraph type when toggling a heading off.
-    if (!block || !blockTypes.has(block.type ?? 'paragraph') ||
-        !Array.isArray(block.children) || !block.children.length ||
-        Object.keys(block).some(k => !['type', 'children'].includes(k))) invalid()
-    for (const leaf of block.children) {
-      if (typeof leaf?.text !== 'string' || Object.keys(leaf).some(k =>
-        k !== 'text' && (!marks.includes(k) || typeof leaf[k] !== 'boolean'))) invalid()
-    }
-  }
-  return value
-}
-
-function plain(value) {
-  return value.every(block => (block.type ?? 'paragraph') === 'paragraph' &&
-    block.children.every(leaf => marks.every(key => !leaf[key])))
-}
 
 function checkExtension(file) {
   if (!extensions.includes(path.extname(file).slice(1).toLowerCase())) {

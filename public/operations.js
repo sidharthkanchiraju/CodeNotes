@@ -22,10 +22,11 @@ function editText(value, operations) {
   const next = value.slice()
   const changed = new Set()
   for (const op of operations) {
-    const [i, j] = op.path
-    if (op.path.length !== 2) throw Error('Invalid text path')
+    const [i, j, k] = op.path
+    if (op.path.length !== 2 && op.path.length !== 3) throw Error('Invalid text path')
     const block = next[i]
-    const leaf = block.children[j]
+    const child = block.children[j]
+    const leaf = k === undefined ? child : child.children[k]
     checkText(leaf.text, op)
     const remove = op.type === 'remove_text'
     const text = leaf.text.slice(0, op.offset) + (remove ? '' : op.text) +
@@ -34,7 +35,12 @@ function editText(value, operations) {
       next[i] = { ...block, children: block.children.slice() }
       changed.add(i)
     }
-    next[i].children[j] = { ...leaf, text }
+    if (k === undefined) next[i].children[j] = { ...leaf, text }
+    else {
+      const children = child.children.slice()
+      children[k] = { ...leaf, text }
+      next[i].children[j] = { ...child, children }
+    }
   }
   return { value: next, changed }
 }
