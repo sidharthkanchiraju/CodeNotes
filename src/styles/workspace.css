@@ -17,6 +17,45 @@
   user-select: none !important;
 }
 
+/* ---- Before the workspace is ready ------------------------------------------ */
+
+/* App.js shows only a status line until the main process sends the first note.
+   It fades in late, so a normal start does not flash it. */
+#root > [role='status'] {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: var(--space-6);
+  color: var(--color-text-muted);
+  text-align: center;
+  animation: mdn-fade-in var(--duration-slow) var(--ease-standard) 200ms backwards;
+}
+
+/* Errors App.js and FileExplorer render as bare alerts. */
+.mdn-main__canvas > [role='alert'],
+.mdn-panel__body > [role='alert']:not(.mdn-tree__message) {
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-elevated);
+  color: var(--color-danger);
+  font-size: var(--text-tab);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.mdn-main__canvas > [role='alert'] {
+  position: sticky;
+  top: var(--space-2);
+  z-index: var(--z-sticky);
+  margin: var(--space-2) var(--space-4) 0;
+  padding: var(--space-2) var(--space-3);
+}
+
+.mdn-panel__body > [role='alert']:not(.mdn-tree__message) {
+  margin: 0 2px var(--space-2);
+  padding: 6px var(--space-2);
+}
+
 /* ---- Title bar ------------------------------------------------------------ */
 
 .mdn-titlebar {
@@ -135,6 +174,10 @@
   border-right: 1px solid var(--color-border);
 }
 
+.mdn-sidebar[hidden] {
+  display: none;
+}
+
 .mdn-app.is-narrow .mdn-sidebar {
   position: absolute;
   top: 0;
@@ -217,13 +260,14 @@
   flex: 1;
   min-height: 0;
   padding: 0 6px 12px;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: auto;
 }
 
 /* ---- File tree ---------------------------------------------------------------- */
 
 .mdn-tree {
+  /* Deep folders: keep room for a readable name and scroll sideways. */
+  min-width: calc(145px + var(--depth, 0) * 14px);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -279,6 +323,18 @@
   transform: rotate(90deg);
 }
 
+.mdn-tree__pending {
+  color: var(--color-text-muted);
+}
+
+.mdn-tree__hint {
+  height: var(--row-height);
+  padding-left: calc(25px + var(--level, 0) * 14px);
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: var(--row-height);
+}
+
 .mdn-tree__spacer {
   width: 13px;
   flex: none;
@@ -318,6 +374,11 @@
   line-height: 1.5;
 }
 
+.mdn-tree__message[role='alert'] {
+  color: var(--color-danger);
+  overflow-wrap: anywhere;
+}
+
 .mdn-tree__message[role='status'] {
   flex-direction: row;
   align-items: center;
@@ -345,8 +406,9 @@
   overflow: hidden;
 }
 
+/* Level with the tab text, not the middle of the title bar. */
 .mdn-tabs__new {
-  align-self: center;
+  margin-bottom: 3px;
 }
 
 .mdn-tab {
@@ -452,6 +514,12 @@
   opacity: 0;
 }
 
+.mdn-tab__dot--static {
+  position: static;
+  flex: none;
+  margin: 0 8px 0 4px;
+}
+
 /* Unsaved: a dot that turns into the close button on hover. */
 .mdn-tab.is-dirty .mdn-tab__dot {
   opacity: 1;
@@ -486,6 +554,8 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  /* The page stays put when a note grows long enough to scroll. */
+  scrollbar-gutter: stable;
 }
 
 .mdn-doc-header {
@@ -570,15 +640,17 @@
 /* ---- Page, title and editor ----------------------------------------------------------- */
 
 .mdn-page {
+  display: flex;
+  flex-direction: column;
   box-sizing: border-box;
   max-width: calc(var(--editor-max-width) + 2 * var(--editor-padding-x));
   min-height: 100%;
   margin: 0 auto;
-  padding: var(--space-8) var(--editor-padding-x) 120px;
+  padding: var(--space-8) var(--editor-padding-x) 0;
 }
 
 .mdn-app.is-narrow .mdn-page {
-  padding: 28px 28px 96px;
+  padding: 28px 28px 0;
 }
 
 .mdn-title {
@@ -601,6 +673,16 @@
   outline: none;
 }
 
+.mdn-title__text {
+  color: var(--color-text);
+  font-size: var(--text-title);
+  font-weight: var(--weight-bold);
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  /* Long file names wrap; none of the name is cut off. */
+  overflow-wrap: anywhere;
+}
+
 .mdn-title__input::placeholder {
   color: var(--color-text-faint);
 }
@@ -616,8 +698,10 @@
   font-size: 12px;
 }
 
+/* Fills the page, so a click anywhere below a short note places the caret. */
 .mdn-editor {
-  min-height: 240px;
+  flex: 1 0 auto;
+  padding-bottom: 120px;
 }
 
 /* ---- Status bar ---------------------------------------------------------------------- */

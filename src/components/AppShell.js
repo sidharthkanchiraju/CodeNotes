@@ -2,9 +2,10 @@
 // main area and status bar. It holds layout state only; everything it shows
 // comes in through props.
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PanelLeft } from 'lucide-react';
 import { IconButton, cx } from './IconButton.js';
+import { SidebarContext } from './SidebarContext.js';
 import { isMac, matchesShortcut } from './platform.js';
 
 export const SIDEBAR_DEFAULT_WIDTH = 260;
@@ -31,9 +32,11 @@ function useControllable(value, onChange, initial) {
 
 function useNarrow(ref) {
   const [narrow, setNarrow] = useState(false);
-  useEffect(() => {
+  // Before the first paint, so a small window never shows the wide layout.
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    setNarrow(el.clientWidth <= NARROW_BREAKPOINT);
     const observer = new ResizeObserver(([entry]) => setNarrow(entry.contentRect.width <= NARROW_BREAKPOINT));
     observer.observe(el);
     return () => observer.disconnect();
@@ -135,13 +138,31 @@ export function AppShell({
     const panel = root.current && root.current.querySelector('.mdn-sidebar');
     return !!panel && panel.contains(document.activeElement);
   };
-  // Closing the sidebar removes it from the page; if focus was inside, move it
+  // Closing the sidebar hides it; if focus was inside, move it
   // to the toggle button rather than letting it fall back to the body.
   const closeSidebar = useCallback(() => {
     const refocus = focusInSidebar();
     setOpen(false);
     if (refocus && toggleRef.current) toggleRef.current.focus();
   }, [setOpen]);
+
+  // A narrow window has no room for both: the sidebar would open on top of the
+  // note. Close it when the window becomes narrow and bring it back afterwards.
+  const closedForSpace = useRef(false);
+  const openRef = useRef(open);
+  openRef.current = open;
+  useLayoutEffect(() => {
+    if (narrow && openRef.current) {
+      closedForSpace.current = true;
+      closeSidebar();
+    } else if (!narrow && closedForSpace.current) {
+      closedForSpace.current = false;
+      setOpen(true);
+    }
+    // Only when the layout changes, not when the user toggles the sidebar.
+  }, [narrow]);
+
+  const sidebarContext = useMemo(() => ({ onNavigate: () => overlayMode && closeSidebar() }), [overlayMode, closeSidebar]);
 
   // Mod+\ toggles the sidebar, like Obsidian and VS Code.
   useEffect(() => {
@@ -150,7 +171,7 @@ export function AppShell({
         event.preventDefault();
         if (open) closeSidebar();
         else setOpen(true);
-      } else if (event.key === 'Escape' && overlayMode && focusInSidebar()) {
+      } else if (event.key === 'Escape' && overlayMode && !event.defaultPrevented) {
         closeSidebar();
       }
     };
@@ -172,7 +193,8 @@ export function AppShell({
               icon={PanelLeft}
               label={open ? 'Hide sidebar' : 'Show sidebar'}
               shortcut={'Mod+\\'}
-              pressed={open}
+              tooltipPlacement="bottom-start"
+              aria-expanded={open}
               onClick={() => (open ? closeSidebar() : setOpen(true))}
             />
           )}
@@ -182,9 +204,10 @@ export function AppShell({
 
       <div className="mdn-app__body">
         {rail}
-        {hasSidebar && open && (
-          <aside className="mdn-sidebar" aria-label={sidebarLabel}>
-            {sidebar}
+        {/* Hidden rather than removed: the explorer keeps its open folders and scroll position. */}
+        {hasSidebar && (
+          <aside className="mdn-sidebar" aria-label={sidebarLabel} hidden={!open}>
+            <SidebarContext.Provider value={sidebarContext}>{sidebar}</SidebarContext.Provider>
             {!narrow && <SidebarResizer width={clamp(width)} onChange={setWidth} onReset={() => setWidth(SIDEBAR_DEFAULT_WIDTH)} />}
           </aside>
         )}

@@ -75,6 +75,12 @@
   outline-offset: 1px;
 }
 
+.mdn-button:disabled,
+.mdn-button:disabled:hover {
+  background: transparent;
+  color: var(--color-text-faint);
+}
+
 .mdn-button--primary {
   border-color: transparent;
   background: var(--color-accent);
@@ -107,7 +113,8 @@
 
 /* ---- Tooltips --------------------------------------------------------------
  * CSS-only: any element with data-tip shows it after a short delay on hover
- * or keyboard focus. data-tip-placement: bottom (default) | top | right | left.
+ * or keyboard focus. data-tip-placement: bottom (default) | top | right | left |
+ * bottom-start | bottom-end (for controls at the window's edge).
  */
 
 [data-tip] {
@@ -167,6 +174,11 @@
   transform: translateY(-50%);
 }
 
+[data-tip-placement='bottom-start']::after {
+  left: 0;
+  transform: none;
+}
+
 [data-tip-placement='bottom-end']::after {
   left: auto;
   right: 0;
@@ -179,7 +191,9 @@
   position: fixed;
   z-index: var(--z-floating);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  max-width: calc(100vw - 16px);
   padding: 3px;
   border-radius: var(--radius-md);
   background: var(--color-bg-elevated);
@@ -303,7 +317,8 @@
 }
 
 .mdn-palette__option.is-active {
-  background: var(--color-bg-hover);
+  background: var(--color-bg-active);
+  box-shadow: inset 2px 0 0 var(--color-accent);
 }
 
 .mdn-palette__option.is-disabled {

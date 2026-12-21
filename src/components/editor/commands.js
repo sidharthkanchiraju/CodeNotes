@@ -1,13 +1,14 @@
 // Formatting commands shared by the toolbar, keyboard shortcuts, markdown
 // shortcuts and the command palette.
 
-import { Editor, Element, Node, Path, Range, Transforms } from 'slate';
+import { Editor, Element, Node, Path, Range, Text, Transforms } from 'slate';
 import { ReactEditor } from 'slate-react';
 import {
   BLOCK,
   DEFAULT_CODE_LANGUAGE,
   HEADING_TYPES,
   LIST_TYPES,
+  MARKS,
   createCodeBlock,
   getBlockType,
 } from './schema.js';
@@ -27,11 +28,25 @@ export function getCurrentBlock(editor, at = editor.selection) {
   return entry || null;
 }
 
-/** Every lowest-level text block the selection touches. */
+/**
+ * The range without a last block that it only touches at the very start.
+ * Shift+Down from the start of a line selects like that, and a command must
+ * not change the block below. (Editor.unhangRange only handles ranges that
+ * also begin at offset 0.)
+ */
+export function trimHangingRange(editor, range) {
+  if (!range || Range.isCollapsed(range)) return range;
+  const [start, end] = Range.edges(range);
+  const last = getCurrentBlock(editor, end);
+  if (!last || Path.isAncestor(last[1], start.path) || !Editor.isStart(editor, end, last[1])) return range;
+  const before = Editor.before(editor, last[1]);
+  return before ? { anchor: start, focus: before } : range;
+}
+
+/** Every lowest-level text block the selection covers. */
 export function getSelectedTextBlocks(editor, at = editor.selection) {
   if (!at) return [];
-  // A triple-click selection ends at the start of the next block: ignore that block.
-  const range = Range.isRange(at) ? Editor.unhangRange(editor, at) : at;
+  const range = Range.isRange(at) ? trimHangingRange(editor, at) : at;
   return Array.from(
     Editor.nodes(editor, {
       at: range,
@@ -59,16 +74,45 @@ export function getEnclosingCodeBlock(editor, at = editor.selection) {
 
 // ---- Marks ---------------------------------------------------------------
 
+const isCodeText = (editor, path) => Node.parent(editor, path).type === BLOCK.CODE;
+
+/**
+ * The marks that apply to all of the selected text, e.g. { bold: true }.
+ * Text that is only touched at its edge, and text in code blocks, is ignored.
+ */
+export function getActiveMarks(editor) {
+  const { selection } = editor;
+  if (!selection) return {};
+  if (Range.isCollapsed(selection)) return Editor.marks(editor) || {};
+  const [start, end] = Range.edges(selection);
+  let active = null;
+  for (const [node, path] of Editor.nodes(editor, { at: selection, match: Text.isText })) {
+    const from = Path.equals(path, start.path) ? start.offset : 0;
+    const to = Path.equals(path, end.path) ? end.offset : node.text.length;
+    if (to <= from || isCodeText(editor, path)) continue;
+    active = (active || MARKS).filter((mark) => node[mark] === true);
+    // Nothing left to rule out: a long selection stops here.
+    if (active.length === 0) break;
+  }
+  return Object.fromEntries((active || []).map((mark) => [mark, true]));
+}
+
 export function isMarkActive(editor, mark) {
-  const marks = Editor.marks(editor);
-  return marks ? marks[mark] === true : false;
+  return getActiveMarks(editor)[mark] === true;
 }
 
 export function toggleMark(editor, mark) {
   // Code blocks are plain text; marks would only be hidden there.
-  if (getEnclosingCodeBlock(editor)) return;
-  if (isMarkActive(editor, mark)) Editor.removeMark(editor, mark);
-  else Editor.addMark(editor, mark, true);
+  if (!editor.selection || getEnclosingCodeBlock(editor)) return;
+  const active = isMarkActive(editor, mark);
+  if (Range.isCollapsed(editor.selection)) {
+    if (active) Editor.removeMark(editor, mark);
+    else Editor.addMark(editor, mark, true);
+    return;
+  }
+  const options = { match: (n, path) => Text.isText(n) && !isCodeText(editor, path), split: true };
+  if (active) Transforms.unsetNodes(editor, mark, options);
+  else Transforms.setNodes(editor, { [mark]: true }, options);
 }
 
 // ---- Blocks --------------------------------------------------------------
@@ -85,41 +129,49 @@ export function getActiveBlockType(editor) {
   return getBlockType(node);
 }
 
+/**
+ * The type shared by every selected block ("bulleted-list" for its items), or
+ * null when they differ. Walks top-level blocks only, so it stays cheap when
+ * a whole long note is selected.
+ */
+export function getSelectionBlockType(editor) {
+  if (!editor.selection) return null;
+  const [start, end] = Range.edges(trimHangingRange(editor, editor.selection));
+  const type = getBlockType(editor.children[start.path[0]]);
+  for (let i = start.path[0] + 1; i <= end.path[0]; i++) {
+    if (getBlockType(editor.children[i]) !== type) return null;
+  }
+  return type;
+}
+
 export function isBlockActive(editor, type) {
-  const blocks = getSelectedTextBlocks(editor);
-  if (blocks.length === 0) return false;
-  return blocks.every(([node, path]) => {
-    if (LIST_TYPES.includes(type)) {
-      if (node.type !== BLOCK.LIST_ITEM) return false;
-      const parent = Node.parent(editor, path);
-      return parent.type === type;
-    }
-    return getBlockType(node) === type;
-  });
+  return getSelectionBlockType(editor) === type;
 }
 
 /** Turn list items in the selection back into top-level blocks. */
 function unwrapLists(editor) {
   Transforms.unwrapNodes(editor, {
+    at: trimHangingRange(editor, editor.selection),
     match: (n) => isElement(n) && LIST_TYPES.includes(n.type),
     split: true,
   });
+}
+
+function setTextBlocks(editor, type) {
+  Transforms.setNodes(
+    editor,
+    { type },
+    { at: trimHangingRange(editor, editor.selection), match: (n) => isTextBlock(editor, n), mode: 'lowest', hanging: true }
+  );
 }
 
 /** Set every selected text block to `type` (paragraph, heading or quote). */
 export function setBlockType(editor, type) {
   if (!editor.selection) return;
   Editor.withoutNormalizing(editor, () => {
-    if (isInCodeBlock(editor)) convertCodeToParagraphs(editor);
+    convertCodeToParagraphs(editor);
     unwrapLists(editor);
-    Transforms.setNodes(
-      editor,
-      { type },
-      { match: (n) => isTextBlock(editor, n), mode: 'lowest' }
-    );
-    if (type !== BLOCK.CODE) {
-      Transforms.unsetNodes(editor, 'language', { match: (n) => isTextBlock(editor, n), mode: 'lowest' });
-    }
+    setTextBlocks(editor, type);
   });
 }
 
@@ -142,17 +194,17 @@ export function toggleList(editor, listType) {
   if (!editor.selection) return;
   const active = isBlockActive(editor, listType);
   Editor.withoutNormalizing(editor, () => {
-    if (isInCodeBlock(editor)) convertCodeToParagraphs(editor);
+    convertCodeToParagraphs(editor);
     unwrapLists(editor);
     if (active) {
-      Transforms.setNodes(editor, { type: BLOCK.PARAGRAPH }, { match: (n) => isTextBlock(editor, n), mode: 'lowest' });
+      setTextBlocks(editor, BLOCK.PARAGRAPH);
       return;
     }
-    Transforms.setNodes(editor, { type: BLOCK.LIST_ITEM }, { match: (n) => isTextBlock(editor, n), mode: 'lowest' });
+    setTextBlocks(editor, BLOCK.LIST_ITEM);
     Transforms.wrapNodes(
       editor,
       { type: listType, children: [] },
-      { match: (n) => isElement(n) && n.type === BLOCK.LIST_ITEM }
+      { at: trimHangingRange(editor, editor.selection), match: (n) => isElement(n) && n.type === BLOCK.LIST_ITEM }
     );
   });
 }
@@ -199,55 +251,51 @@ export function convertToCodeBlock(editor, language = DEFAULT_CODE_LANGUAGE) {
   });
 }
 
-/** Split each code block in the selection into one paragraph per line. */
+/**
+ * Split each selected code block into one paragraph per line. The selection
+ * stays on the same characters, so a following command sees the same lines.
+ */
 export function convertCodeToParagraphs(editor, at = editor.selection) {
   if (!at) return;
-  const codeBlocks = Array.from(
-    Editor.nodes(editor, { at, match: (n) => isElement(n) && n.type === BLOCK.CODE })
-  );
+  const range = Range.isRange(at) ? trimHangingRange(editor, at) : at;
+  const codeBlocks = Array.from(Editor.nodes(editor, { at: range, match: (n) => isElement(n) && n.type === BLOCK.CODE }));
   if (codeBlocks.length === 0) return;
-  const focusEntry = editor.selection
-    ? Editor.above(editor, { at: editor.selection.focus, match: (n) => isElement(n) && n.type === BLOCK.CODE })
-    : null;
-  const focusOffset = focusEntry
-    ? Editor.string(editor, { anchor: Editor.start(editor, focusEntry[1]), focus: editor.selection.focus }).length
-    : null;
 
   Editor.withoutNormalizing(editor, () => {
-    let caret = null;
-    for (let i = codeBlocks.length - 1; i >= 0; i--) {
-      const [node, path] = codeBlocks[i];
+    let { selection } = editor;
+    // From the last block up, so the paths of earlier blocks stay valid.
+    for (const [node, path] of codeBlocks.reverse()) {
       const lines = Node.string(node).split('\n');
+      const depth = path.length - 1;
+      const movePoint = (point) => {
+        if (Path.isAncestor(path, point.path)) {
+          let column = point.offset;
+          for (let i = 0; i < point.path[path.length]; i++) column += Node.string(node.children[i]).length;
+          let line = 0;
+          while (line < lines.length - 1 && column > lines[line].length) column -= lines[line++].length + 1;
+          return { path: [...path.slice(0, depth), path[depth] + line, 0], offset: column };
+        }
+        const after = point.path.length > depth && Path.equals(point.path.slice(0, depth), path.slice(0, depth)) && point.path[depth] > path[depth];
+        if (!after) return point;
+        const shifted = [...point.path];
+        shifted[depth] += lines.length - 1;
+        return { ...point, path: shifted };
+      };
+      if (selection) selection = { anchor: movePoint(selection.anchor), focus: movePoint(selection.focus) };
       Transforms.removeNodes(editor, { at: path });
       Transforms.insertNodes(
         editor,
         lines.map((line) => ({ type: BLOCK.PARAGRAPH, children: [{ text: line }] })),
         { at: path }
       );
-      const depth = path.length - 1;
-      if (focusEntry && Path.equals(focusEntry[1], path)) {
-        // Find the line and column the caret was on.
-        let remaining = focusOffset;
-        let lineIndex = 0;
-        while (lineIndex < lines.length - 1 && remaining > lines[lineIndex].length) {
-          remaining -= lines[lineIndex].length + 1;
-          lineIndex++;
-        }
-        const linePath = [...path.slice(0, -1), path[depth] + lineIndex];
-        caret = { path: [...linePath, 0], offset: Math.max(0, Math.min(remaining, lines[lineIndex].length)) };
-      } else if (caret && Path.isBefore(path, caret.path) && Path.isSibling(path, caret.path.slice(0, path.length))) {
-        // An earlier code block became several paragraphs: shift the caret down.
-        const shifted = [...caret.path];
-        shifted[depth] += lines.length - 1;
-        caret = { ...caret, path: shifted };
-      }
     }
-    if (caret) Transforms.select(editor, caret);
+    if (selection) Transforms.select(editor, selection);
   });
 }
 
 export function toggleCodeBlock(editor, language) {
-  if (isCodeBlockActive(editor)) convertCodeToParagraphs(editor);
+  if (!editor.selection) return;
+  if (isBlockActive(editor, BLOCK.CODE)) convertCodeToParagraphs(editor);
   else convertToCodeBlock(editor, language);
 }
 

@@ -1,6 +1,6 @@
 // The collapsible output panel under a code block.
 
-import React, { useId } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronRight, CircleCheck, CircleX, Eraser, LoaderCircle, Square, Clock } from 'lucide-react';
 import { Icon } from './Icon.js';
 import { IconButton } from './IconButton.js';
@@ -37,6 +37,14 @@ export function CodeOutput({ status, stdout = '', stderr = '', error, exitCode, 
   const duration = status !== 'running' ? formatDuration(durationMs) : '';
   const hasText = !!(stdout || stderr || error);
 
+  // Long output scrolls, so the keyboard has to be able to reach it.
+  const bodyRef = useRef(null);
+  const [scrolls, setScrolls] = useState(false);
+  useLayoutEffect(() => {
+    const el = bodyRef.current;
+    setScrolls(!!el && open && el.scrollHeight > el.clientHeight + 1);
+  }, [open, stdout, stderr, error]);
+
   return (
     <div className="mdn-output" data-status={status}>
       <div className="mdn-output__bar">
@@ -61,7 +69,13 @@ export function CodeOutput({ status, stdout = '', stderr = '', error, exitCode, 
           <IconButton icon={Eraser} iconSize={13} size="sm" label="Clear output" tooltipPlacement="top" keepFocus onClick={onClear} />
         )}
       </div>
-      <div className="mdn-output__body" id={bodyId} hidden={!open}>
+      <div
+        className="mdn-output__body"
+        id={bodyId}
+        ref={bodyRef}
+        hidden={!open}
+        {...(scrolls ? { tabIndex: 0, role: 'region', 'aria-label': 'Output text' } : null)}
+      >
         {!hasText && status === 'running' && <div className="mdn-output__empty">Waiting for output…</div>}
         {!hasText && status !== 'running' && <div className="mdn-output__empty">No output</div>}
         {stdout && <div className="mdn-output__stream">{stdout.replace(/\n$/, '')}</div>}

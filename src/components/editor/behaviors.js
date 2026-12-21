@@ -4,6 +4,7 @@
 import { Editor, Element, Node, Path, Range, Text, Transforms } from 'slate';
 import { BLOCK, HEADING_TYPES, LIST_TYPES, MARK, MARKS, createCodeBlock } from './schema.js';
 import { getCurrentBlock, setBlockType, toggleList } from './commands.js';
+import { insertBlocks, insertPlainText, sanitizeFragment, writeSelection } from './clipboard.js';
 import { normalizeLanguage } from './languages.js';
 
 const isElement = (n) => Element.isElement(n);
@@ -29,7 +30,8 @@ export function getCodeLine(editor, codePath, point) {
   };
 }
 
-const OPENERS = /[:{([]\s*$/;
+// A Python block header. Not every colon: "note:" in a comment or a dict key must not indent.
+const PYTHON_HEADER = /^\s*(?:async|class|def|elif|else|except|finally|for|if|match|case|try|while|with)\b.*:$/;
 const PAIRS = { '{': '}', '(': ')', '[': ']' };
 
 function insertCodeBreak(editor, codeEntry) {
@@ -41,8 +43,9 @@ function insertCodeBreak(editor, codeEntry) {
   const unit = getIndentUnit(node.language);
   const indent = (textBefore.match(/^[ \t]*/) || [''])[0];
   const trimmed = textBefore.replace(/\s+$/, '');
-  const opens = OPENERS.test(trimmed);
   const lastChar = trimmed.slice(-1);
+  const language = normalizeLanguage(node.language);
+  const opens = language !== 'plain' && (!!PAIRS[lastChar] || (language === 'python' && PYTHON_HEADER.test(trimmed)));
   const closesNext = opens && PAIRS[lastChar] && textAfter.trimStart().startsWith(PAIRS[lastChar]);
 
   if (closesNext) {
@@ -116,7 +119,7 @@ const omitMarks = (textNode) => {
 // ---- Plugin ----------------------------------------------------------------
 
 export function withEditorBehaviors(editor) {
-  const { insertBreak, deleteBackward, insertText, insertData, normalizeNode } = editor;
+  const { insertBreak, deleteBackward, deleteForward, insertText, insertData, normalizeNode } = editor;
 
   const codeAbove = (at = editor.selection) =>
     at && Editor.above(editor, { at, match: (n) => isElement(n) && n.type === BLOCK.CODE });
@@ -162,6 +165,42 @@ export function withEditorBehaviors(editor) {
     return insertBreak();
   };
 
+  // Shift+Enter: a line break inside the block. Slate's default splits the
+  // block, which would cut a code cell in two.
+  editor.insertSoftBreak = () => {
+    if (!editor.selection) return;
+    // In .md and .txt files every line is its own block.
+    if (codeAbove() || editor.literalText) editor.insertBreak();
+    else insertText('\n');
+  };
+
+  const neighbour = (path, step) => {
+    const index = path[0] + step;
+    return index >= 0 && index < editor.children.length ? [editor.children[index], [index]] : null;
+  };
+  const isCode = (entry) => !!entry && entry[0].type === BLOCK.CODE;
+  const isEmpty = (entry) => Node.string(entry[0]) === '';
+
+  // Delete at the end of a block. Text never merges into or out of a code
+  // block, matching Backspace at the start of one.
+  editor.deleteForward = (unit) => {
+    const { selection } = editor;
+    const block = selection && Range.isCollapsed(selection) ? getCurrentBlock(editor) : null;
+    if (block && Editor.isEnd(editor, selection.anchor, block[1])) {
+      const last = block[0].type !== BLOCK.LIST_ITEM || block[1][1] === editor.children[block[1][0]].children.length - 1;
+      const next = last ? neighbour(block[1], 1) : null;
+      if (next && (isCode(block) || isCode(next))) {
+        if (isEmpty(next) && !isCode(next)) Transforms.removeNodes(editor, { at: next[1] });
+        else if (isEmpty(block) && !isCode(block) && block[0].type !== BLOCK.LIST_ITEM) {
+          Transforms.removeNodes(editor, { at: block[1] });
+          Transforms.select(editor, Editor.start(editor, block[1]));
+        }
+        return;
+      }
+    }
+    deleteForward(unit);
+  };
+
   editor.deleteBackward = (unit) => {
     const { selection } = editor;
     if (selection && Range.isCollapsed(selection)) {
@@ -194,6 +233,22 @@ export function withEditorBehaviors(editor) {
             setBlockType(editor, BLOCK.PARAGRAPH);
             return;
           }
+          // Below a code block: remove an empty line, otherwise step into the
+          // code instead of pulling this text into it.
+          const above = neighbour(path, -1);
+          if (isCode(above)) {
+            const end = Editor.end(editor, above[1]);
+            if (Node.string(node) === '') Transforms.removeNodes(editor, { at: path });
+            Transforms.select(editor, end);
+            return;
+          }
+        }
+        // Cmd+Backspace deletes to the start of the code line. slate-react finds
+        // lines by measuring, and stops one character short after a line break.
+        if (type === BLOCK.CODE && unit === 'line') {
+          const { textBefore } = getCodeLine(editor, path, selection.anchor);
+          Transforms.delete(editor, { distance: textBefore.length || 1, unit: 'offset', reverse: true });
+          return;
         }
         // Deleting the indent before the caret in code removes a whole indent step.
         if (type === BLOCK.CODE && unit === 'character') {
@@ -243,16 +298,36 @@ export function withEditorBehaviors(editor) {
   };
 
   editor.insertData = (data) => {
-    const code = codeAbove();
-    if (code) {
-      const text = data.getData('text/plain');
-      if (text) {
-        editor.insertText(text.replace(/\r\n?/g, '\n'));
-        return;
-      }
+    if (!editor.selection) return;
+    const text = data.getData('text/plain');
+    // Code cells, and .md and .txt files, hold plain text only.
+    if (text && (codeAbove(Range.start(editor.selection)) || editor.literalText)) {
+      if (codeAbove()) editor.insertText(text.replace(/\r\n?/g, '\n'));
+      else insertPlainText(editor, text);
+      return;
     }
-    insertData(data);
+    try {
+      insertData(data);
+    } catch (error) {
+      // An unreadable fragment: the text is still worth having.
+      if (text) insertPlainText(editor, text);
+    }
   };
+
+  editor.insertTextData = (data) => {
+    const text = data.getData('text/plain');
+    if (!text) return false;
+    insertPlainText(editor, text);
+    return true;
+  };
+
+  editor.insertFragment = (fragment) => {
+    const blocks = sanitizeFragment(fragment);
+    if (editor.literalText) insertPlainText(editor, blocks.flatMap((b) => (LIST_TYPES.includes(b.type) ? b.children : [b])).map((b) => Node.string(b)).join('\n'));
+    else insertBlocks(editor, blocks);
+  };
+
+  editor.setFragmentData = (data) => writeSelection(editor, data);
 
   editor.normalizeNode = (entry, options) => {
     const [node, path] = entry;

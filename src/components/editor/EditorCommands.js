@@ -2,6 +2,7 @@
 // editor's keyboard shortcuts and the palette before App.js is integrated.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Editor, Transforms } from 'slate';
 import { ReactEditor } from 'slate-react';
 import { CommandPalette } from '../CommandPalette.js';
 import { matchesShortcut } from '../platform.js';
@@ -10,12 +11,14 @@ import { EditorHistory } from './history.js';
 import { BLOCK, MARK } from './schema.js';
 import { insertCodeBlock, setBlockType, toggleBlock, toggleMark } from './commands.js';
 import { handleEditorKeyDown, SHORTCUTS } from './keyboard.js';
-import { focusEditor, restoreEditorSelection } from './focus.js';
+import { restoreEditorSelection } from './focus.js';
 
 /** Commands that only touch the editor and appearance settings. */
 export function getEditorCommands(editor, { theme, editorWidth } = {}) {
   const withFocus = (fn) => () => {
-    focusEditor(editor);
+    restoreEditorSelection(editor);
+    // A note that was just opened has no caret yet; commands need one.
+    if (!editor.selection) Transforms.select(editor, Editor.start(editor, []));
     fn();
   };
   const commands = [
@@ -74,6 +77,74 @@ export function useEditorShortcuts(editor, enabled = true) {
     document.addEventListener('keydown', onKeyDown, true);
     return () => document.removeEventListener('keydown', onKeyDown, true);
   }, [editor, enabled]);
+}
+
+// A key press and the menu item can both report the same undo.
+const SAME_UNDO_MS = 100;
+
+/**
+ * Edit > Undo and Redo in the app menu send native history events, which
+ * slate-react cancels. Send them to the note's own history instead. Chromium
+ * only fires them while its own undo stack has an entry; the complete fix is
+ * in the main process (see FRONTEND_QA.md).
+ */
+export function useNativeHistory(editor) {
+  useEffect(() => {
+    let lastKey = 0;
+    const isEditable = (event) => {
+      try {
+        return ReactEditor.hasEditableTarget(editor, event.target);
+      } catch (error) {
+        return false;
+      }
+    };
+    const onKeyDown = (event) => {
+      if (/^[zy]$/i.test(event.key) && (event.metaKey || event.ctrlKey)) lastKey = Date.now();
+    };
+    const onBeforeInput = (event) => {
+      const action = { historyUndo: 'undo', historyRedo: 'redo' }[event.inputType];
+      if (!action || !isEditable(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (Date.now() - lastKey > SAME_UNDO_MS) editor[action]();
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('beforeinput', onBeforeInput, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('beforeinput', onBeforeInput, true);
+    };
+  }, [editor]);
+}
+
+/**
+ * While an input method composes, Slate's value does not hold the text yet, so
+ * a code block's highlighting cannot show it and the editable text is
+ * transparent. Mark the block so its text shows directly until the
+ * composition ends. The events fire on the editor, not on the block.
+ */
+export function useCodeComposition() {
+  useEffect(() => {
+    let block = null;
+    const clear = () => {
+      if (block) block.classList.remove('is-composing');
+      block = null;
+    };
+    const start = () => {
+      clear();
+      const node = window.getSelection() && window.getSelection().anchorNode;
+      const element = node && (node.nodeType === 1 ? node : node.parentElement);
+      block = element && element.closest('[data-slate-editor] .mdn-code');
+      if (block) block.classList.add('is-composing');
+    };
+    document.addEventListener('compositionstart', start, true);
+    document.addEventListener('compositionend', clear, true);
+    return () => {
+      clear();
+      document.removeEventListener('compositionstart', start, true);
+      document.removeEventListener('compositionend', clear, true);
+    };
+  }, []);
 }
 
 /** Command palette with editor and appearance commands, opened with Mod+P. */

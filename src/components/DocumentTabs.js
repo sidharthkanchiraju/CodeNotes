@@ -39,7 +39,7 @@ export function DocumentTabs({ tabs = [], activeId, onSelect, onClose, onNew, la
         {tabs.map((tab, index) => {
           const active = tab.id === activeId;
           return (
-            <div key={tab.id} className={cx('mdn-tab', active && 'is-active', tab.dirty && 'is-dirty')}>
+            <div key={tab.id} role="presentation" className={cx('mdn-tab', active && 'is-active', tab.dirty && 'is-dirty')}>
               <button
                 type="button"
                 role="tab"
@@ -56,6 +56,8 @@ export function DocumentTabs({ tabs = [], activeId, onSelect, onClose, onNew, la
                 <span className="mdn-tab__title">{tab.title}</span>
                 {tab.dirty && <span className="mdn-sr-only">, unsaved changes</span>}
               </button>
+              {/* Without a close button there is nothing else to carry the unsaved mark. */}
+              {!onClose && tab.dirty && <span className="mdn-tab__dot mdn-tab__dot--static" aria-hidden="true" />}
               {onClose && (
                 <button
                   type="button"

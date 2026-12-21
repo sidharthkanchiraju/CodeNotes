@@ -2,6 +2,8 @@
 
 This guide is for Codex: how to connect the redesigned frontend to application state on branch `feature/ui-redesign-claude`.
 
+> **Status.** App.js now renders this workspace, so sections 1 and 2 describe finished work and are kept as reference. For the current state, open requests and test results, read [FRONTEND_QA.md](FRONTEND_QA.md).
+
 The frontend work touched only the files the task allowed: `src/index.css`, `src/toolbar.js`, `src/editorChanges.js`, and new files under `src/components/` and `src/styles/`. It did not touch `App.js`, `fileexplorer.js`, `public/`, `package.json`, the lockfiles or `qa/`. There are no new dependencies.
 
 Every component takes props and callbacks. None of them reads files, calls IPC or starts processes.
@@ -10,7 +12,7 @@ Every component takes props and callbacks. None of them reads files, calls IPC o
 
 App.js still renders `<FileExplorer>`, `<Toolbar>` and `<Editable>`. The redesign reaches it in three ways:
 
-- **Styles.** `src/index.css` imports the design system. `src/styles/legacy.css` restyles the current App.js and FileExplorer markup: a dark sidebar, compact tree rows, and a centered editor with no border. Every rule in it is scoped to `#root > div:not(.mdn-app)`, so it switches off once App.js renders `<AppShell>`, which has the class `mdn-app`.
+- **Styles.** `src/index.css` imports the design system. (`src/styles/legacy.css`, which restyled the old App.js markup, was removed once App.js rendered `<AppShell>`.)
 - **Editor plugins.** `withCodeBlocks`, which App.js already calls, now adds:
   - undo and redo;
   - code block editing behaviour;
@@ -55,7 +57,7 @@ const initialValue = createEmptyDocument(); // replaces the "A line of text…" 
 
 - Remove the inline `style` on `<Editable>`. `.mdn-editor` and `.mdn-page` handle width and spacing.
 - Remove the Ctrl+B and Ctrl+` cases from App.js. `handleEditorKeyDown` covers them with Mod, which is Cmd on macOS and Ctrl elsewhere.
-- Remove the Shift+Enter case. It inserted a paragraph inside code blocks and headings. Mod+Enter now leaves a code block, and Enter at the end of a heading starts a paragraph.
+- Remove the Shift+Enter case. It inserted a paragraph inside code blocks and headings. The editor now adds a line inside the block instead. Mod+Enter now leaves a code block, and Enter at the end of a heading starts a paragraph.
 - App.js's `renderElement` must send unknown types to `DefaultElement`, as it already does. Otherwise lists and quotes stop rendering. The simplest option is the exported `renderElement`.
 - Pass `shortcuts={false}` to `<Toolbar>` once `onKeyDown` is wired, so the capture listener does not run as well. A double toggle cannot happen either way, because the handler checks `defaultPrevented`.
 - Leave `resetEditor`'s `editor.history = { undos: [], redos: [] }` in place. The history plugin reads `editor.history` each time, so that line still clears undo history. `CustomEditor.clearHistory(editor)` does the same thing.
@@ -135,7 +137,7 @@ Only offer the `SidebarPanel` actions that work:
   - middle-click to close;
   - a dot for unsaved changes, which turns into a close button on hover.
 - **`DocumentHeader breadcrumbs`**: the path relative to the workspace root, split into `[{ id, label, onSelect? }]`. The last item is the note. It includes the full-width editing toggle, which is frontend only (see `useEditorWidth`).
-- **`DocumentTitle`**: pass `onRename(next)` once a rename IPC exists. Return `false`, or reject, to revert. Without `onRename` the title is read-only. Escape reverts. Enter commits and calls `onEnter`, which should move focus into the editor.
+- **`DocumentTitle`**: pass `onRename(next)` once a rename IPC exists. Return `false`, or reject, to revert. Without `onRename` the title is a plain heading. Escape reverts. Enter commits and calls `onEnter`, which should move focus into the editor.
 - **`StatusBar save`**:
 
   | State | Meaning |
@@ -187,7 +189,7 @@ Run output lives in component state. It is not saved in the document, and it is 
    })
    ```
    Then pass `titleBarInset` to `<AppShell>`. The title bar is already marked `-webkit-app-region: drag`, and its buttons and tabs are `no-drag`.
-2. **Edit menu undo and redo.** Keyboard Cmd/Ctrl+Z and Shift+Cmd/Ctrl+Z work, because slate-react handles the key before the menu does. Choosing Undo or Redo from the Edit menu does nothing: `role: 'undo'` sends a native `historyUndo` input event, which Slate cancels. Replace those two items with click handlers that send IPC to the renderer, for example `webContents.send('editor-undo')`. Expose `onUndo` and `onRedo` in the preload and call `editor.undo()` and `editor.redo()`. Keep the same accelerators.
+2. **Edit menu undo and redo.** Keyboard Cmd/Ctrl+Z and Shift+Cmd/Ctrl+Z work, because slate-react handles the key before the menu does. Choosing Redo from the Edit menu does nothing, and Undo only works after typing: `role: 'undo'` sends a native `historyUndo` input event, which `useNativeHistory` in `src/toolbar.js` passes to the note, but Chromium sends it only while its own undo stack has an entry. Replace those two items with click handlers that send IPC to the renderer, for example `webContents.send('editor-undo')`. Expose `onUndo` and `onRedo` in the preload and call `editor.undo()` and `editor.redo()`. Keep the same accelerators, and then remove `useNativeHistory`.
 3. **Window title.** `public/index.html` has `<title>React App</title>`. Change it to `MDCodeNotes`, and set `document.title` or `win.setTitle()` to `"<note> — MDCodeNotes"` when a note opens. QA flagged this.
 4. **Remove the Pyodide `<script>`** from `public/index.html`. Nothing uses it, it loads remote code at startup, and it fails offline.
 5. **Theme without a flash.** Optionally, add an inline script to `public/index.html`, before the bundle, that sets `document.documentElement.dataset.theme` from `localStorage['mdn:theme']`: `'dark' | 'light' | 'system'`, where `system` follows `prefers-color-scheme`. Optionally, also sync `nativeTheme.themeSource` through IPC so menus and dialogs match.
@@ -199,7 +201,7 @@ Import from `src/components/index.js`. The editor pieces are also re-exported fr
 
 | Export | Purpose |
 |---|---|
-| `AppShell` | Title bar, rail, resizable and collapsible sidebar, main area, status bar. The sidebar width ranges from 200 to 480 px and defaults to 260. Mod+\ toggles the sidebar. At 960 px wide or less the sidebar overlays the page. |
+| `AppShell` | Title bar, rail, resizable and collapsible sidebar, main area, status bar. The sidebar width ranges from 200 to 480 px and defaults to 260. Mod+\ toggles the sidebar. At 960 px wide or less the sidebar closes by itself, and overlays the page when opened. Escape or choosing a note closes it. |
 | `IconRail` | Panel switcher. List only panels that work. |
 | `SidebarPanel` | Panel title, actions and scrolling body. |
 | `FileTree` | Accessible tree (2.3). |
@@ -249,12 +251,14 @@ Mod is Cmd on macOS and Ctrl elsewhere.
 | In code: indent, outdent | Tab, Shift+Tab. Several selected lines move together. |
 | In code: leave the block | Mod+Enter, or ArrowDown on the last line of the last block |
 | In code: let Tab move focus | Escape, then Tab |
+| Line break inside a block | Shift+Enter |
+| Select all | Mod+A. In code it selects the code first, then the note. |
 | Undo, redo | Mod+Z, Mod+Shift+Z (and Ctrl+Y on Windows and Linux) |
 | Formatting toolbar | Alt+F10 |
 | Command palette | Mod+P |
 | Toggle sidebar | Mod+\ (AppShell) |
 
-Enter in code keeps the line's indentation and adds a level after `:`, `{`, `(` or `[`. Backspace in leading spaces removes one indent level. Backspace at the start of a heading, quote or list item turns it into a paragraph. Backspace at the start of a code block never merges the code into the block above.
+Enter in code keeps the line's indentation and adds a level after `{`, `(`, `[` or a Python block header such as `if x:`. Backspace in leading spaces removes one indent level. Backspace at the start of a heading, quote or list item turns it into a paragraph. Backspace and Delete never merge text into or out of a code block.
 
 ## 6. Smoke test (qa/smoke.cjs) compatibility
 

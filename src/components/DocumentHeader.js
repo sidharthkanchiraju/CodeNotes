@@ -1,7 +1,7 @@
 // The bar above the note (breadcrumbs and note actions) and the note's
 // editable title.
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronRight, MoveHorizontal } from 'lucide-react';
 import { Icon } from './Icon.js';
 import { IconButton, cx } from './IconButton.js';
@@ -71,7 +71,8 @@ export function DocumentHeader({ breadcrumbs = [], actions, showWidthToggle = tr
  * Props:
  *   value        current title (usually the file name without extension)
  *   onRename(next)  called with the trimmed title on Enter or blur; may return
- *                a promise that rejects (or resolves false) to revert
+ *                a promise that rejects (or resolves false) to revert.
+ *                Without it the title is a heading, not a text field.
  *   placeholder  default "Untitled"
  *   onEnter()    move focus into the editor after Enter
  */
@@ -88,7 +89,7 @@ export function DocumentTitle({ value = '', onRename, placeholder = 'Untitled', 
   const commit = async () => {
     editing.current = false;
     const next = draft.trim();
-    if (!next || next === value || !onRename) {
+    if (!next || next === value) {
       setDraft(value);
       return;
     }
@@ -102,6 +103,10 @@ export function DocumentTitle({ value = '', onRename, placeholder = 'Untitled', 
     }
   };
 
+  if (!onRename) {
+    return <h1 className="mdn-title mdn-title__text">{value || placeholder}</h1>;
+  }
+
   return (
     <div className="mdn-title">
       <input
@@ -112,7 +117,6 @@ export function DocumentTitle({ value = '', onRename, placeholder = 'Untitled', 
         aria-describedby={error ? 'mdn-title-error' : undefined}
         value={draft}
         placeholder={placeholder}
-        readOnly={!onRename}
         spellCheck={false}
         onFocus={() => {
           editing.current = true;
@@ -144,10 +148,17 @@ export function DocumentTitle({ value = '', onRename, placeholder = 'Untitled', 
   );
 }
 
-/** Centered, readable-width page for the title and editor. */
+/**
+ * Centered, readable-width page for the title and editor. The host mounts a new
+ * one for each note, but the scrolling area around it stays, so start at the top.
+ */
 export function EditorCanvas({ title, children, className }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    if (ref.current.parentElement) ref.current.parentElement.scrollTop = 0;
+  }, []);
   return (
-    <article className={cx('mdn-page', className)}>
+    <article ref={ref} className={cx('mdn-page', className)}>
       {title}
       {children}
     </article>

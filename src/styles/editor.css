@@ -1,7 +1,5 @@
 /*
- * Note content. Scoped to [data-slate-editor] so it also styles the current
- * App.js markup, which has no class names yet. `.mdn-editor` is the class to
- * put on <Editable> after integration.
+ * Note content, scoped to [data-slate-editor].
  */
 
 [data-slate-editor] {
@@ -56,6 +54,11 @@
   padding: 2px 0 2px var(--space-4);
   border-left: 3px solid var(--color-border-strong);
   color: var(--color-text);
+}
+
+/* Each line of a quote is its own block; show neighbours as one quote. */
+[data-slate-editor] blockquote + blockquote {
+  margin-top: calc(-1 * var(--space-5));
 }
 
 [data-slate-editor] ul,
@@ -187,22 +190,31 @@
   color: var(--color-text);
 }
 
-.mdn-code__language select {
-  height: 26px;
+.mdn-code__language-value {
   padding: 0 24px 0 8px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: inherit;
   font-family: var(--font-mono);
   font-size: var(--text-sm);
+}
+
+/* The native list covers the visible label, which is as wide as its text. */
+.mdn-code__language select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  opacity: 0;
   -webkit-appearance: none;
   appearance: none;
 }
 
-.mdn-code__language select:focus-visible {
+.mdn-code__language:has(select:focus-visible) {
   outline: 2px solid var(--color-focus);
   outline-offset: -2px;
+  color: var(--color-text);
+}
+
+.mdn-code__language:has(select:disabled) .mdn-icon {
+  display: none;
 }
 
 .mdn-code__language .mdn-icon {
@@ -221,6 +233,10 @@
   color: var(--color-success);
 }
 
+.mdn-code .mdn-icon-button.is-failed {
+  color: var(--color-danger);
+}
+
 .mdn-code__body {
   display: flex;
   min-width: 0;
@@ -237,6 +253,7 @@
   color: var(--color-line-number);
   text-align: right;
   font-variant-numeric: tabular-nums;
+  white-space: pre;
   user-select: none;
 }
 
@@ -277,8 +294,12 @@
   user-select: none;
 }
 
+/* Lines outside the window are not painted, which halves the cost of typing in
+   a cell of several thousand lines. */
 .mdn-code__line {
   min-height: var(--leading-code);
+  content-visibility: auto;
+  contain-intrinsic-height: var(--leading-code);
 }
 
 /* The editable text sits on top, transparent, so the colors underneath show. */
@@ -307,6 +328,26 @@
 .mdn-code__text *::selection {
   background: var(--color-selection);
   color: transparent;
+}
+
+/* An input method is composing: the highlight layer cannot show that text yet. */
+.mdn-code.is-composing .mdn-code__highlight {
+  visibility: hidden;
+}
+
+.mdn-code.is-composing .mdn-code__text {
+  color: var(--color-text);
+}
+
+/* High contrast mode paints transparent text too; keep one readable layer. */
+@media (forced-colors: active) {
+  .mdn-code__highlight {
+    display: none;
+  }
+
+  .mdn-code__text {
+    color: CanvasText;
+  }
 }
 
 .mdn-tok-keyword { color: var(--syntax-keyword); }
@@ -403,6 +444,10 @@
   font-family: var(--font-mono);
   font-size: var(--text-output);
   line-height: var(--leading-output);
+}
+
+.mdn-output__body:focus-visible {
+  outline-offset: -2px;
 }
 
 .mdn-output__body[hidden] {

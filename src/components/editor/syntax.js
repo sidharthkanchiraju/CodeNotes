@@ -1,7 +1,9 @@
 // A small, dependency-free syntax highlighter for code blocks.
 //
-// tokenizeLines(code, language) returns one array of { type, text } tokens
-// per line. Token types map to the --syntax-* colors in tokens.css.
+// Code is read one line at a time. The only thing a line needs from the lines
+// above is which string or comment is still open, so after an edit every line
+// whose text and starting state are unchanged keeps its old result. Token
+// types map to the --syntax-* colors in tokens.css.
 
 import { normalizeLanguage } from './languages.js';
 
@@ -44,7 +46,6 @@ const SH_BUILTINS = words(`
 // Each rule: [type, sticky regex]. Order matters: the first match wins.
 const PYTHON = [
   ['comment', /#[^\n]*/y],
-  ['string', /[rRbBuUfF]{0,2}(?:"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$))/y],
   ['string', /[rRbBuUfF]{0,2}(?:"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?)/y],
   ['decorator', /@[A-Za-z_][\w.]*/y],
   ['number', /(?:0[xX][\da-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)(?:[eE][+-]?\d+)?[jJ]?)/y],
@@ -56,8 +57,6 @@ const PYTHON = [
 
 const JAVASCRIPT = [
   ['comment', /\/\/[^\n]*/y],
-  ['comment', /\/\*[\s\S]*?(?:\*\/|$)/y],
-  ['string', /`(?:[^`\\]|\\[\s\S])*`?/y],
   ['string', /"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?/y],
   ['number', /(?:0[xX][\da-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)(?:[eE][+-]?\d+)?n?)/y],
   ['ident', /[A-Za-z_$][\w$]*/y],
@@ -76,7 +75,6 @@ const JSON_RULES = [
 
 const SHELL = [
   ['comment', /#[^\n]*/y],
-  ['string', /"(?:[^"\\]|\\[\s\S])*"?|'[^']*'?/y],
   ['variable', /\$(?:\{[^}\n]*\}?|[A-Za-z_]\w*|[@*#?$!0-9-])/y],
   ['number', /\b\d+\b/y],
   ['ident', /[A-Za-z_][\w.-]*/y],
@@ -85,16 +83,26 @@ const SHELL = [
   ['punct', /[\s\S]/y],
 ];
 
+// Strings and comments that can run over several lines.
+const span = (open, close, type, escapes = false) => ({ open, close, type, escapes });
+const JS_SPANS = [span(/\/\*/y, '*/', 'comment'), span(/`/y, '`', 'string', true)];
+const SPANS = {
+  python: [span(/[rRbBuUfF]{0,2}"""/y, '"""', 'string'), span(/[rRbBuUfF]{0,2}'''/y, "'''", 'string')],
+  javascript: JS_SPANS,
+  typescript: JS_SPANS,
+  bash: [span(/"/y, '"', 'string', true), span(/'/y, "'", 'string')],
+};
+
 const RULES = { python: PYTHON, javascript: JAVASCRIPT, typescript: JAVASCRIPT, json: JSON_RULES, bash: SHELL };
 
-function classifyIdent(language, text, prev, nextChar, lineStart) {
+function classifyIdent(language, text, prev, isCall, lineStart) {
   switch (language) {
     case 'python':
       if (PY_KEYWORDS.has(text)) return 'keyword';
       if (prev === 'def') return 'function';
       if (prev === 'class') return 'type';
       if (PY_BUILTINS.has(text)) return 'builtin';
-      if (nextChar === '(') return 'function';
+      if (isCall) return 'function';
       return 'plain';
     case 'javascript':
     case 'typescript':
@@ -102,7 +110,7 @@ function classifyIdent(language, text, prev, nextChar, lineStart) {
       if (prev === 'function') return 'function';
       if (prev === 'class' || prev === 'new' || prev === 'extends' || prev === 'interface' || prev === 'type') return 'type';
       if (JS_BUILTINS.has(text)) return 'builtin';
-      if (nextChar === '(') return 'function';
+      if (isCall) return 'function';
       if (/^[A-Z]/.test(text)) return 'type';
       return 'plain';
     case 'json':
@@ -116,58 +124,120 @@ function classifyIdent(language, text, prev, nextChar, lineStart) {
   }
 }
 
-/** Split `code` into highlighted tokens, grouped by line. */
-export function tokenizeLines(code, language) {
-  const lang = normalizeLanguage(language);
-  const lines = [[]];
-  const push = (type, text) => {
-    const parts = text.split('\n');
-    parts.forEach((part, i) => {
-      if (i > 0) lines.push([]);
-      if (part) lines[lines.length - 1].push({ type, text: part });
-    });
-  };
+const CALL = /\s*\(/y;
+const COLON = /\s*:/y;
+const matchesAt = (re, line, pos) => {
+  re.lastIndex = pos;
+  return re.test(line);
+};
 
+/** Index just after the end of an open string or comment, or -1 if it runs on. */
+function closeSpan(line, from, { close, escapes }) {
+  for (let i = from; i < line.length; i++) {
+    if (escapes && line[i] === '\\') i++;
+    else if (line.startsWith(close, i)) return i + close.length;
+  }
+  return -1;
+}
+
+/** Tokens for one line. `open` is the string or comment left open above it, or null. */
+function tokenizeLine(line, lang, open) {
+  const tokens = [];
+  const push = (type, text) => {
+    const last = tokens[tokens.length - 1];
+    if (last && last.type === type) last.text += text;
+    else if (text) tokens.push({ type, text });
+  };
   const rules = RULES[lang];
   if (!rules) {
-    push('plain', code);
-    return lines;
+    push('plain', line);
+    return { tokens, end: null };
   }
+  const spans = SPANS[lang] || [];
 
   let pos = 0;
   let prevWord = null;
-  let lineStart = true;
-  while (pos < code.length) {
-    let matched = false;
+  let lineStart = !open;
+  let current = open;
+  let contentStart = 0;
+  while (pos < line.length || current) {
+    if (!current) {
+      current = spans.find((candidate) => matchesAt(candidate.open, line, pos)) || null;
+      if (current) contentStart = current.open.lastIndex;
+    }
+    if (current) {
+      const end = closeSpan(line, contentStart, current);
+      push(current.type, end === -1 ? line.slice(pos) : line.slice(pos, end));
+      if (end === -1) return { tokens, end: current };
+      pos = end;
+      current = null;
+      prevWord = null;
+      lineStart = false;
+      continue;
+    }
     for (const [type, re] of rules) {
       re.lastIndex = pos;
-      const m = re.exec(code);
-      if (!m || m[0].length === 0) continue;
-      const text = m[0];
-      let tokenType = type;
+      const match = re.exec(line);
+      if (!match || match[0].length === 0) continue;
+      const text = match[0];
+      const after = pos + text.length;
+      let tokenType = type === 'space' || type === 'punct' ? 'plain' : type;
       if (type === 'ident') {
-        const nextChar = code.slice(pos + text.length).match(/^\s*(.)/);
-        tokenType = classifyIdent(lang, text, prevWord, nextChar ? nextChar[1] : '', lineStart);
+        tokenType = classifyIdent(lang, text, prevWord, matchesAt(CALL, line, after), lineStart);
         prevWord = text;
-      } else if (type === 'string' && lang === 'json') {
-        const after = code.slice(pos + text.length).match(/^\s*:/);
-        if (after) tokenType = 'property';
+      } else if (type !== 'space') {
+        prevWord = null;
+        if (type === 'string' && lang === 'json' && matchesAt(COLON, line, after)) tokenType = 'property';
       }
-      if (type !== 'space' && type !== 'ident') prevWord = null;
-      push(tokenType === 'space' || tokenType === 'punct' ? 'plain' : tokenType, text);
-      if (type === 'space') {
-        if (text.includes('\n')) lineStart = true;
-      } else {
-        lineStart = type === 'operator' && /[|;&]/.test(text);
-      }
-      pos += text.length;
-      matched = true;
+      if (type !== 'space') lineStart = type === 'operator' && /[|;&]/.test(text);
+      push(tokenType, text);
+      pos = after;
       break;
     }
-    if (!matched) {
-      push('plain', code[pos]);
-      pos += 1;
-    }
   }
-  return lines;
+  return { tokens, end: null };
 }
+
+/**
+ * Returns highlight(code, language) -> [{ key, text, tokens }], one per line.
+ * Lines an edit did not affect are the same objects as last time, so a
+ * memoized line component skips them. Keys stay with their line when lines
+ * are added or removed above it.
+ */
+export function createLineHighlighter() {
+  let previous = [];
+  let previousLanguage = null;
+  let nextKey = 0;
+  return (code, language) => {
+    const lang = normalizeLanguage(language);
+    const old = lang === previousLanguage ? previous : [];
+    const texts = code.split('\n');
+    const shared = Math.min(old.length, texts.length);
+    let head = 0;
+    while (head < shared && old[head].text === texts[head]) head++;
+    let tail = 0;
+    while (tail < shared - head && old[old.length - 1 - tail].text === texts[texts.length - 1 - tail]) tail++;
+
+    let open = null;
+    const lines = texts.map((text, i) => {
+      const fromEnd = texts.length - i;
+      let match = null;
+      if (i < head || fromEnd > tail) match = i < old.length - tail ? old[i] : null;
+      else match = old[old.length - fromEnd];
+      if (match && match.text === text && match.start === open) {
+        open = match.end;
+        return match;
+      }
+      const { tokens, end } = tokenizeLine(text, lang, open);
+      const line = { key: match ? match.key : nextKey++, text, tokens, start: open, end };
+      open = end;
+      return line;
+    });
+    previous = lines;
+    previousLanguage = lang;
+    return lines;
+  };
+}
+
+/** Split `code` into highlighted tokens, grouped by line. */
+export const tokenizeLines = (code, language) => createLineHighlighter()(code, language).map((line) => line.tokens);

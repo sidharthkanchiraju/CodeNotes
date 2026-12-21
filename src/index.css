@@ -1,5 +1,5 @@
 /*
- * MDCodeNotes styles. Order matters: tokens first, the legacy bridge last.
+ * MDCodeNotes styles. Order matters: tokens first.
  * See src/styles/ for each layer.
  */
 @import './styles/tokens.css';
@@ -7,4 +7,3 @@
 @import './styles/controls.css';
 @import './styles/editor.css';
 @import './styles/workspace.css';
-@import './styles/legacy.css';

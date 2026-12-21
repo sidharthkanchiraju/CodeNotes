@@ -8,13 +8,15 @@
 
 import React from 'react';
 import { FloatingToolbar, TOOLBAR_GROUPS } from './components/editor/FloatingToolbar.js';
-import { EditorCommandPalette, useEditorShortcuts, getEditorCommands } from './components/editor/EditorCommands.js';
+import { EditorCommandPalette, useCodeComposition, useEditorShortcuts, useNativeHistory, getEditorCommands } from './components/editor/EditorCommands.js';
 import { initPreferences } from './components/preferences.js';
 
 initPreferences();
 
 const Toolbar = ({ editor, floating = true, shortcuts = true, commandPalette = true, extraCommands }) => {
   useEditorShortcuts(editor, shortcuts);
+  useNativeHistory(editor);
+  useCodeComposition();
   return (
     <>
       <FloatingToolbar enabled={floating} />

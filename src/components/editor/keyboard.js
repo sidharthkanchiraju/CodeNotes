@@ -4,7 +4,7 @@
 // (and has called preventDefault). Pass it to <Editable onKeyDown>; until
 // App.js does, <Toolbar> installs it as a capture-phase listener.
 
-import { Editor, Node, Range, Transforms } from 'slate';
+import { Editor, Node, Point, Range, Transforms } from 'slate';
 import { matchesShortcut } from '../platform.js';
 import { BLOCK, MARK } from './schema.js';
 import {
@@ -34,6 +34,7 @@ export const SHORTCUTS = {
   exitCodeBlock: 'Mod+Enter',
   undo: 'Mod+Z',
   redo: 'Mod+Shift+Z',
+  selectAll: 'Mod+A',
   focusToolbar: 'Alt+F10',
   commandPalette: 'Mod+P',
 };
@@ -63,8 +64,8 @@ function lineStartsInRange(editor, codePath, range) {
   const start = Editor.string(editor, { anchor: Editor.start(editor, codePath), focus: Range.start(range) }).length;
   const end = Editor.string(editor, { anchor: Editor.start(editor, codePath), focus: Range.end(range) }).length;
   const starts = [];
-  let lineStart = text.lastIndexOf('\n', start - 1) + 1;
-  starts.push(lineStart);
+  // lastIndexOf treats a negative index as 0, so the first line needs its own case.
+  starts.push(start === 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1);
   for (let i = start; i < end; i++) {
     if (text[i] === '\n' && i + 1 <= end) starts.push(i + 1);
   }
@@ -109,7 +110,8 @@ function indentCode(editor, [node, path], outdent) {
             at: { anchor: pointAtOffset(editor, path, lineStart), focus: pointAtOffset(editor, path, lineStart + remove) },
           });
         }
-      } else {
+      } else if (starts.length === 1 || (text[lineStart] !== '\n' && lineStart < text.length)) {
+        // Blank lines inside a selection stay empty instead of gaining trailing spaces.
         Transforms.insertText(editor, unit, { at: pointAtOffset(editor, path, lineStart) });
       }
     }
@@ -123,10 +125,31 @@ function isOnLastLine(editor, codePath, point) {
 }
 
 /**
+ * Select the whole note. Inside a code block the first press selects only the
+ * code, and a second press selects the note. The app menu has no Select All
+ * item, so on macOS the shortcut does nothing unless the editor handles it.
+ */
+export function selectAll(editor) {
+  const code = getEnclosingCodeBlock(editor);
+  if (code && Node.string(code[0]) !== '') {
+    const inside = Editor.range(editor, code[1]);
+    const [start, end] = Range.edges(editor.selection);
+    if (!Point.equals(start, inside.anchor) || !Point.equals(end, inside.focus)) {
+      Transforms.select(editor, inside);
+      return;
+    }
+  }
+  Transforms.select(editor, Editor.range(editor, []));
+}
+
+/** True while an input method (Japanese, Chinese, accents…) is composing text. React events carry the flag on nativeEvent. */
+const isComposing = (event) => !!(event.isComposing || (event.nativeEvent && event.nativeEvent.isComposing));
+
+/**
  * Handle editor shortcuts. Returns true when the event was handled.
  */
 export function handleEditorKeyDown(editor, event) {
-  if (event.defaultPrevented || event.isComposing) return false;
+  if (event.defaultPrevented || isComposing(event)) return false;
   const { selection } = editor;
   const done = () => {
     event.preventDefault();
@@ -152,6 +175,11 @@ export function handleEditorKeyDown(editor, event) {
 
   if (matchesShortcut(event, SHORTCUTS.codeBlock)) {
     toggleCodeBlock(editor);
+    return done();
+  }
+
+  if (matchesShortcut(event, SHORTCUTS.selectAll)) {
+    selectAll(editor);
     return done();
   }
 

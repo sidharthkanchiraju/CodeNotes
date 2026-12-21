@@ -5,16 +5,16 @@
 // Highlighting is drawn in a layer behind the transparent editable text, so it
 // works without a `decorate` prop on <Editable>.
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Node } from 'slate';
 import { useReadOnly, useSlateStatic } from 'slate-react';
-import { Check, ChevronDown, Copy, LoaderCircle, Play, Square } from 'lucide-react';
+import { Check, ChevronDown, CircleAlert, Copy, LoaderCircle, Play, Square } from 'lucide-react';
 import { Icon } from '../Icon.js';
 import { IconButton, cx } from '../IconButton.js';
 import { CodeOutput } from '../CodeOutput.js';
 import { RUN_STATUS, useCodeRunner } from './CodeRunner.js';
 import { LANGUAGES, getLanguageLabel, normalizeLanguage } from './languages.js';
-import { tokenizeLines } from './syntax.js';
+import { createLineHighlighter } from './syntax.js';
 import { setCodeLanguage } from './commands.js';
 
 async function copyText(text) {
@@ -43,23 +43,32 @@ async function copyText(text) {
   return ok;
 }
 
-function HighlightedLines({ lines }) {
-  return lines.map((tokens, i) => (
-    <div key={i} className="mdn-code__line">
+const HighlightedLine = memo(function HighlightedLine({ tokens }) {
+  return (
+    <div className="mdn-code__line">
       {tokens.length === 0
         ? '\u200b'
-        : tokens.map((t, j) =>
+        : tokens.map((t, i) =>
             t.type === 'plain' ? (
-              <React.Fragment key={j}>{t.text}</React.Fragment>
+              <React.Fragment key={i}>{t.text}</React.Fragment>
             ) : (
-              <span key={j} className={`mdn-tok-${t.type}`}>
+              <span key={i} className={`mdn-tok-${t.type}`}>
                 {t.text}
               </span>
             )
           )}
     </div>
-  ));
-}
+  );
+});
+
+/** Line numbers as one text node: a long block needs no element per line. */
+const Gutter = memo(function Gutter({ count }) {
+  return (
+    <div className="mdn-code__gutter" contentEditable={false} aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => i + 1).join('\n')}
+    </div>
+  );
+});
 
 export function CodeBlock({ attributes, children, element }) {
   const editor = useSlateStatic();
@@ -67,12 +76,13 @@ export function CodeBlock({ attributes, children, element }) {
   const runner = useCodeRunner();
   const code = Node.string(element);
   const language = normalizeLanguage(element.language);
-  const lines = useMemo(() => tokenizeLines(code, language), [code, language]);
+  const [highlight] = useState(createLineHighlighter);
+  const lines = useMemo(() => highlight(code, language), [highlight, code, language]);
   const canRun = !!runner && typeof runner.run === 'function' && (!runner.supports || runner.supports(language));
 
   const [result, setResult] = useState(null);
   const [outputOpen, setOutputOpen] = useState(true);
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState(null); // 'copied' | 'failed'
   const [announcement, setAnnouncement] = useState('');
   const controller = useRef(null);
   const mounted = useRef(true);
@@ -113,12 +123,12 @@ export function CodeBlock({ attributes, children, element }) {
   const copy = useCallback(async () => {
     const ok = await copyText(code);
     if (!mounted.current) return;
-    setCopied(ok);
+    setCopyState(ok ? 'copied' : 'failed');
     setAnnouncement(ok ? 'Code copied' : 'Could not copy the code');
     clearTimeout(copyTimer.current);
     copyTimer.current = setTimeout(() => {
       if (!mounted.current) return;
-      setCopied(false);
+      setCopyState(null);
       setAnnouncement('');
     }, 1600);
   }, [code]);
@@ -152,6 +162,10 @@ export function CodeBlock({ attributes, children, element }) {
         )}
         <label className="mdn-code__language">
           <span className="mdn-sr-only">Code language</span>
+          {/* The select is sized by its longest option, so the visible text is separate. */}
+          <span className="mdn-code__language-value" aria-hidden="true">
+            {languageLabel}
+          </span>
           <select
             value={language}
             disabled={readOnly}
@@ -167,12 +181,12 @@ export function CodeBlock({ attributes, children, element }) {
         </label>
         <span className="mdn-code__spacer" />
         <IconButton
-          icon={copied ? Check : Copy}
+          icon={copyState === 'copied' ? Check : copyState === 'failed' ? CircleAlert : Copy}
           iconSize={14}
-          label={copied ? 'Copied' : 'Copy code'}
+          label={copyState === 'copied' ? 'Copied' : copyState === 'failed' ? 'Could not copy' : 'Copy code'}
           tooltipPlacement="top"
           keepFocus
-          className={copied ? 'is-copied' : undefined}
+          className={copyState ? `is-${copyState}` : undefined}
           onClick={copy}
         />
         <span className="mdn-sr-only" role="status">
@@ -180,15 +194,13 @@ export function CodeBlock({ attributes, children, element }) {
         </span>
       </div>
       <div className="mdn-code__body">
-        <div className="mdn-code__gutter" contentEditable={false} aria-hidden="true">
-          {lines.map((_, i) => (
-            <div key={i}>{i + 1}</div>
-          ))}
-        </div>
+        <Gutter count={lines.length} />
         <div className="mdn-code__scroller">
           <div className="mdn-code__surface">
             <div className="mdn-code__highlight" contentEditable={false} aria-hidden="true">
-              <HighlightedLines lines={lines} />
+              {lines.map((line) => (
+                <HighlightedLine key={line.key} tokens={line.tokens} />
+              ))}
             </div>
             <code className="mdn-code__text">{children}</code>
           </div>

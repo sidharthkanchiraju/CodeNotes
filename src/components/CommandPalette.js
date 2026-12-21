@@ -94,6 +94,8 @@ export function CommandPalette({ open, onClose, onRestoreFocus, commands, placeh
   };
 
   const onKeyDown = (event) => {
+    // Enter and the arrows belong to the input method while it is composing.
+    if (event.nativeEvent.isComposing) return;
     switch (event.key) {
       case 'ArrowDown':
         event.preventDefault();
@@ -178,6 +180,9 @@ export function CommandPalette({ open, onClose, onRestoreFocus, commands, placeh
           ))}
         </ul>
         {results.length === 0 && <div className="mdn-palette__empty">{emptyLabel}</div>}
+        <span className="mdn-sr-only" role="status">
+          {query ? (results.length === 0 ? emptyLabel : `${results.length} ${results.length === 1 ? 'command' : 'commands'}`) : ''}
+        </span>
         <div className="mdn-palette__footer" aria-hidden="true">
           <span>↑↓ Navigate</span>
           <span>↵ Run</span>

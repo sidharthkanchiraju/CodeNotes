@@ -6,7 +6,7 @@
 // to the editor.
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Editor, Range } from 'slate';
+import { Editor, Path, Range } from 'slate';
 import { ReactEditor, useFocused, useSlate } from 'slate-react';
 import {
   Bold,
@@ -25,7 +25,7 @@ import { Icon } from '../Icon.js';
 import { cx, tooltipText } from '../IconButton.js';
 import { matchesShortcut, toAriaKeyShortcuts } from '../platform.js';
 import { BLOCK, MARK } from './schema.js';
-import { getEnclosingCodeBlock, isBlockActive, isMarkActive, toggleBlock, toggleMark } from './commands.js';
+import { getActiveMarks, getEnclosingCodeBlock, getSelectionBlockType, toggleBlock, toggleMark, trimHangingRange } from './commands.js';
 import { SHORTCUTS } from './keyboard.js';
 import { restoreEditorSelection } from './focus.js';
 
@@ -53,26 +53,62 @@ export const TOOLBAR_GROUPS = [
   ],
 ];
 
+const GROUP_LABELS = ['Text style', 'Headings', 'Code', 'Blocks'];
 const ITEMS = TOOLBAR_GROUPS.flat();
 const GAP = 8;
 const EDGE = 8;
 
-function selectionRect(editor) {
-  const { selection } = editor;
-  if (!selection) return null;
+/** Client rects of a range, or of its block when the range has none (an empty line). */
+function rectsOf(editor, range) {
+  const rects = Array.from(ReactEditor.toDOMRange(editor, range).getClientRects());
+  if (rects.length) return rects;
+  return [ReactEditor.toDOMNode(editor, Editor.node(editor, Range.start(range).path)[0]).getBoundingClientRect()];
+}
+
+/**
+ * The first and last line of the selection. Only the first and last block are
+ * measured: asking for every rectangle of a long selection is slow.
+ */
+function selectionEdges(editor) {
+  const range = trimHangingRange(editor, editor.selection);
+  if (!range) return null;
   try {
-    const range = ReactEditor.toDOMRange(editor, selection);
-    const rects = range.getClientRects();
-    // Use the first line of a multi-line selection, like most editors.
-    const rect = rects.length > 0 ? rects[0] : range.getBoundingClientRect();
-    if (rect.width === 0 && rect.height === 0 && rects.length === 0) {
-      const node = ReactEditor.toDOMNode(editor, Editor.node(editor, selection.focus.path)[0]);
-      return node.getBoundingClientRect();
+    const [start, end] = Range.edges(range);
+    if (Path.equals(start.path, end.path)) {
+      const rects = rectsOf(editor, range);
+      return { first: rects[0], last: rects[rects.length - 1] };
     }
-    return rect;
+    const first = rectsOf(editor, { anchor: start, focus: Editor.end(editor, start.path) });
+    const last = rectsOf(editor, { anchor: Editor.start(editor, end.path), focus: end });
+    return { first: first[0], last: last[last.length - 1] };
   } catch (error) {
     return null;
   }
+}
+
+/** The visible part of the note: the box of its nearest scrolling ancestor. */
+function viewportOf(element) {
+  for (let el = element.parentElement; el; el = el.parentElement) {
+    if (/(auto|scroll)/.test(window.getComputedStyle(el).overflowY)) {
+      const { top, bottom } = el.getBoundingClientRect();
+      return { top, bottom };
+    }
+  }
+  return { top: 0, bottom: window.innerHeight };
+}
+
+/**
+ * Where to put the toolbar: above the selection, else below it, else at the
+ * top of the visible area when the selection fills it. Null when the
+ * selection is scrolled out of view.
+ */
+export function placeToolbar({ first, last }, height, view) {
+  if (last.bottom <= view.top || first.top >= view.bottom) return null;
+  const above = first.top - height - GAP;
+  if (above >= view.top) return { top: above, placement: 'top' };
+  const below = last.bottom + GAP;
+  if (below + height <= view.bottom) return { top: below, placement: 'bottom' };
+  return { top: view.top + EDGE, placement: 'bottom' };
 }
 
 export function FloatingToolbar({ enabled = true }) {
@@ -99,7 +135,12 @@ export function FloatingToolbar({ enabled = true }) {
       return fallback;
     }
   };
-  const expanded = safe(() => !!selection && Range.isExpanded(selection) && Editor.string(editor, selection) !== '', false);
+  const expanded = safe(() => {
+    if (!selection || Range.isCollapsed(selection)) return false;
+    // Reading the text only matters for a selection within one block (it may be
+    // empty). Across blocks there is always something to format.
+    return !Path.equals(selection.anchor.path, selection.focus.path) || Editor.string(editor, selection) !== '';
+  }, false);
   const inCode = safe(() => !!selection && !!getEnclosingCodeBlock(editor), false);
   const visible = enabled && !!selection && !inCode && (hasFocus || pinned || (focused && expanded && !pointerDown));
 
@@ -122,10 +163,15 @@ export function FloatingToolbar({ enabled = true }) {
   // Reposition on scroll and resize.
   useEffect(() => {
     if (!visible) return undefined;
-    const update = () => setTick((t) => t + 1);
+    let frame = 0;
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setTick((t) => t + 1));
+    };
     window.addEventListener('scroll', update, true);
     window.addEventListener('resize', update);
     return () => {
+      cancelAnimationFrame(frame);
       window.removeEventListener('scroll', update, true);
       window.removeEventListener('resize', update);
     };
@@ -137,30 +183,30 @@ export function FloatingToolbar({ enabled = true }) {
       setPosition(null);
       return;
     }
-    const rect = selectionRect(editor);
-    if (!rect) {
+    const edges = selectionEdges(editor);
+    const root = safe(() => ReactEditor.toDOMNode(editor, editor), null);
+    if (!edges || !root) {
       setPosition(null);
       return;
     }
     const { offsetWidth: width, offsetHeight: height } = el;
-    let top = rect.top - height - GAP;
-    let placement = 'top';
-    if (top < EDGE) {
-      top = rect.bottom + GAP;
-      placement = 'bottom';
+    const place = placeToolbar(edges, height, viewportOf(root));
+    if (!place) {
+      setPosition(null);
+      return;
     }
     // Keep the toolbar over the editor column (not over the sidebar), unless
     // the column is narrower than the toolbar.
     let minLeft = EDGE;
     let maxLeft = window.innerWidth - width - EDGE;
-    const bounds = safe(() => ReactEditor.toDOMNode(editor, editor).getBoundingClientRect(), null);
-    if (bounds && bounds.width >= width) {
+    const bounds = root.getBoundingClientRect();
+    if (bounds.width >= width) {
       minLeft = Math.max(minLeft, bounds.left);
       maxLeft = Math.min(maxLeft, bounds.right - width);
     }
-    const center = rect.left + rect.width / 2;
+    const center = edges.first.left + edges.first.width / 2;
     const left = Math.max(minLeft, Math.min(center - width / 2, maxLeft));
-    setPosition({ top: Math.round(top), left: Math.round(left), placement });
+    setPosition({ top: Math.round(place.top), left: Math.round(left), placement: place.placement });
   }, [visible, editor, selection, tick]);
 
   // Alt+F10 moves focus to the toolbar; Escape goes back to the editor.
@@ -230,6 +276,10 @@ export function FloatingToolbar({ enabled = true }) {
     ? { top: position.top, left: position.left }
     : { top: -9999, left: -9999 };
 
+  // Button states cost a walk over the selection, so skip it while hidden.
+  const marks = visible ? safe(() => getActiveMarks(editor), {}) : {};
+  const blockType = visible ? safe(() => getSelectionBlockType(editor), null) : null;
+
   let index = -1;
   return (
     <div
@@ -250,11 +300,11 @@ export function FloatingToolbar({ enabled = true }) {
       }}
     >
       {TOOLBAR_GROUPS.map((group, g) => (
-        <div key={g} className="mdn-floating-toolbar__group" role="group">
+        <div key={g} className="mdn-floating-toolbar__group" role="group" aria-label={GROUP_LABELS[g]}>
           {group.map((item) => {
             index += 1;
             const i = index;
-            const active = safe(() => (item.mark ? isMarkActive(editor, item.mark) : isBlockActive(editor, item.block)), false);
+            const active = item.mark ? marks[item.mark] === true : blockType === item.block;
             return (
               <button
                 key={item.id}
