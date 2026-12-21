@@ -6,16 +6,17 @@ const { paragraph, validate, plain, isNote, readDocument, serialize, atomicWrite
 const blank = () => ({ file: null, value: [paragraph('')] })
 
 class DocumentSession {
-  constructor({ ui, recovery, notify, read = readDocument, write = atomicWrite }) {
+  constructor({ ui, recovery, notify, id = 1, doc = blank(), name = 'Untitled', read = readDocument, write = atomicWrite }) {
     this.ui = ui
     this.recovery = recovery
     this.notify = notify
     this.read = read
     this.write = write
-    this.doc = blank()
+    this.doc = doc
+    this.name = name
     this.baseline = this.doc.value
     this.changed = new Set()
-    this.id = 1
+    this.id = id
     this.revision = 0
     this.request = 0
     this.refresh = 0
@@ -26,8 +27,8 @@ class DocumentSession {
   state(includeValue = false) {
     return {
       id: this.id, revision: this.revision, path: this.doc.file,
-      name: this.doc.file ? path.basename(this.doc.file) : (this.doc.imported ? this.doc.imported + ' (copy)' : 'Untitled'),
-      dirty: this.dirty, busy: this.busy, refresh: this.refresh,
+      name: this.doc.file ? path.basename(this.doc.file) : (this.doc.imported ? this.doc.imported + ' (copy)' : this.name),
+      error: this.error, dirty: this.dirty, busy: this.busy, refresh: this.refresh,
       ...(includeValue ? { value: this.doc.value } : {})
     }
   }
@@ -47,6 +48,7 @@ class DocumentSession {
     if (await this.ui.restore(draft.name)) {
       // Recovery is always a detached copy. The original may have changed.
       this.doc = { file: null, value: draft.value }
+      this.name = draft.name.replace(/ \(recovered\)$/, '') + ' (recovered)'
       this.baseline = null
       this.dirty = true
       if (!await this.recovery.update(draft)) return false
@@ -176,6 +178,7 @@ class DocumentSession {
       if (request !== this.request) return false
     }
 
+    this.error = null
     this.busy = true
     this.notify(this.state())
     try {
@@ -194,6 +197,7 @@ class DocumentSession {
       await this.replace(next || blank())
       return true
     } catch (error) {
+      this.error = error.message
       this.ui.error(error.message)
       return false
     } finally {

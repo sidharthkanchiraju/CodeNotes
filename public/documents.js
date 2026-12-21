@@ -90,8 +90,8 @@ async function listDirectory(root, folder = root) {
 
 // Bound the age of the first unsaved edit even during continuous typing.
 class Recovery {
-  constructor(dir, report) {
-    this.file = path.join(dir, 'draft-v1.json')
+  constructor(dir, report, filename = 'draft-v1.json') {
+    this.file = path.join(dir, filename)
     this.report = report
     this.pending = Promise.resolve()
     this.sequence = 0

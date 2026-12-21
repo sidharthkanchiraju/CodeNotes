@@ -1,63 +1,98 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createEditor, Editor } from 'slate'
+import { withReact } from 'slate-react'
+import { EditorHistory } from '../components/editor/history'
+import { withCodeBlocks } from '../editorChanges'
 import { initialize } from '../services/documents'
 import { createEditQueue } from '../services/editQueue'
+import { pythonRunner } from '../components/editor/CodeRunner'
+
+function createTab(note, bridge, report) {
+  const queue = createEditQueue(bridge, report)
+  queue.reset(note)
+  const editor = withCodeBlocks(withReact(createEditor()))
+  editor.children = note.value
+  const selection = Editor.range(editor, Editor.start(editor, []))
+  return { queue, editor, selection, runner: pythonRunner(note.id), scroll: 0 }
+}
 
 export function useDocument(bridge = window.electronAPI) {
-  const [document, setDocument] = useState(null)
+  const [workspace, setWorkspace] = useState(null)
   const [error, setError] = useState('')
-  const queue = useMemo(() => createEditQueue(bridge, setError), [bridge])
+  const cache = useRef(new Map())
+  const active = useRef(null)
 
-  const call = useCallback(async (action, path) => {
+  const call = useCallback(async (action, arg) => {
+    const tabs = cache.current
+    const id = active.current
+    const current = tabs.get(id)
     try {
-      const ready = await queue.flush()
-      if (action === 'close') return await bridge.closeReady(ready)
-      if (!ready) return false
+      if (action === 'undo' || action === 'redo') {
+        const focused = document.activeElement
+        if (focused?.matches('input:not([readonly]),textarea')) document.execCommand(action)
+        else current?.editor[action]()
+        return true
+      }
+      if (action === 'close') {
+        const results = await Promise.all([...tabs.values()].map(tab => tab.queue.flush()))
+        return await bridge.closeReady(results.every(Boolean))
+      }
+      const target = action === 'closeTab' && arg ? tabs.get(arg) : current
+      if (target && !await target.queue.flush()) return false
+      if (target) EditorHistory.splitNextStep(target.editor)
       setError('')
-      return await bridge.command(action, path)
+      // Capture the command's owner before awaiting IPC. A tab switch cannot redirect a save.
+      if (['save', 'saveAs', 'closeTab'].includes(action)) arg = arg ?? id
+      return await bridge.command(action, arg)
     } catch (reason) {
       setError(reason.message)
       return false
     }
-  }, [bridge, queue])
+  }, [bridge])
 
   useEffect(() => {
     if (!bridge) {
       setError('Open MDCodeNotes in Electron to access local notes.')
       return
     }
-    let active = true
-    let receivedDocument = false
-    const unsubscribe = bridge.onDocument(update => {
-      if (!active) return
-      if (update.value) {
-        receivedDocument = true
-        queue.reset(update)
+    let mounted = true
+    let received = false
+    function receive(state) {
+      if (!mounted) return
+      const open = new Set(state.tabs.map(note => note.id))
+      for (const key of cache.current.keys()) if (!open.has(key)) cache.current.delete(key)
+      for (const note of state.tabs) {
+        if (!cache.current.has(note.id) && note.value) {
+          cache.current.set(note.id, createTab(note, bridge, setError))
+        }
       }
-      setDocument(previous => ({ ...previous, ...update }))
+      active.current = state.activeId
+      setWorkspace(state)
+    }
+    const unsubscribe = bridge.onDocument(update => {
+      received = true
+      receive(update)
     })
     const removeCommand = bridge.onCommand(call)
     initialize(bridge).then(initial => {
-      if (!active || receivedDocument) return
-      queue.reset(initial)
-      setDocument(previous => ({ ...initial, ...previous }))
-    }).catch(reason => { if (active) setError(reason.message) })
+      if (!received) receive(initial)
+    }).catch(reason => { if (mounted) setError(reason.message) })
     return () => {
-      active = false
+      mounted = false
       removeCommand()
       unsubscribe()
     }
-  }, [bridge, call, queue])
+  }, [bridge, call])
 
   const actions = useMemo(() => ({
     newDocument: () => call('new'),
     open: path => call('open', typeof path === 'string' ? path : undefined),
     save: () => call('save'),
     saveAs: () => call('saveAs'),
-    edit: (id, operations, value) => {
-      setDocument(previous => previous?.id === id ? { ...previous, value } : previous)
-      return queue.edit(id, operations, value)
-    }
-  }), [queue, call])
+    select: id => call('select', id),
+    closeTab: id => call('closeTab', id)
+  }), [call])
 
-  return { document, actions, error }
+  const note = workspace?.tabs.find(tab => tab.id === workspace.activeId)
+  return { workspace, note, tab: cache.current.get(note?.id), actions, error }
 }

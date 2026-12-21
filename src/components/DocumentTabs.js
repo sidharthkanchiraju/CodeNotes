@@ -1,6 +1,6 @@
 // Open-note tabs in the title bar.
 
-import React, { useRef } from 'react';
+import React, { useRef, useLayoutEffect } from 'react';
 import { Plus, X } from 'lucide-react';
 import { Icon } from './Icon.js';
 import { IconButton, cx } from './IconButton.js';
@@ -16,6 +16,10 @@ import { formatShortcut } from './platform.js';
  */
 export function DocumentTabs({ tabs = [], activeId, onSelect, onClose, onNew, label = 'Open notes' }) {
   const listRef = useRef(null);
+
+  useLayoutEffect(() => {
+    listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [activeId, tabs.length])
 
   const focusTab = (index) => {
     const buttons = listRef.current ? listRef.current.querySelectorAll('[role="tab"]') : [];

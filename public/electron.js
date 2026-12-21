@@ -1,9 +1,9 @@
 const { app, BrowserWindow, ipcMain, Menu, dialog } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs/promises')
-const { execFile } = require('node:child_process')
-const { extensions, assertInside, listDirectory, Recovery } = require('./documents')
-const { DocumentSession } = require('./session')
+const { PythonJobs } = require('./python')
+const { extensions, assertInside, listDirectory } = require('./documents')
+const { Workspace } = require('./workspace')
 
 app.name = 'MDCodeNotes'
 let current
@@ -57,10 +57,11 @@ async function finishClose(ctx) {
   if (ctx.closing || ctx !== current) return
   ctx.closing = true
   if (ctx.initializing) await ctx.initializing
-  const allowed = await ctx.session.command('close')
+  const allowed = await ctx.tabs.closeAll()
   if (!allowed) {
     ctx.closing = false
     quitting = false
+    ctx.tabs.notify(ctx.tabs.state())
     return
   }
   ctx.win.destroy()
@@ -69,19 +70,26 @@ async function finishClose(ctx) {
 
 function createWindow() {
   const win = new BrowserWindow({
-    width: 1200, height: 800,
+    width: 1200, height: 800, minWidth: 560, minHeight: 390,
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    backgroundColor: '#1e1e1e',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
   })
   const root = path.join(app.getPath('documents'), 'MDCodeNotes')
   const ctx = { win, workspace: root, ready: false, closing: false }
   current = ctx
   const ui = dialogs(win, () => ctx.workspace)
-  const recovery = new Recovery(app.getPath('userData'), ui.error)
-  ctx.session = new DocumentSession({
-    ui, recovery,
+  const dir = app.getPath('userData')
+  ctx.jobs = new PythonJobs({ cwd: dir })
+  ctx.title = () => {
+    const note = ctx.tabs.active?.state()
+    win.setTitle(note ? (note.dirty ? '* ' : '') + note.name + ' — MDCodeNotes' : 'MDCodeNotes')
+  }
+  ctx.tabs = new Workspace({
+    ui, dir, dispose: id => ctx.jobs.dispose(id),
     notify: state => {
-      if (win.isDestroyed()) return
-      win.setTitle((state.dirty ? '* ' : '') + state.name + ' — MDCodeNotes')
+      if (ctx.closing || win.isDestroyed()) return
+      ctx.title()
       if (ctx.ready && !win.webContents.isCrashed()) win.webContents.send('document-state', state)
     }
   })
@@ -98,11 +106,12 @@ function createWindow() {
       if (quitting) app.quit()
     }
   })
-  win.on('blur', () => recovery.flush())
-  win.on('closed', () => { if (ctx === current) current = null })
+  win.on('blur', () => ctx.tabs.flush())
+  win.on('closed', () => { ctx.jobs.dispose(); if (ctx === current) current = null })
   win.webContents.on('render-process-gone', () => {
     ctx.ready = false
-    recovery.flush()
+    ctx.jobs.dispose()
+    ctx.tabs.flush()
   })
   win.webContents.on('did-start-loading', () => { ctx.ready = false })
   win.webContents.on('will-navigate', event => event.preventDefault())
@@ -114,6 +123,9 @@ function createWindow() {
 function handle(channel, fn) {
   ipcMain.handle(channel, (event, ...args) => {
     if (!current || event.sender !== current.win.webContents || event.senderFrame !== event.sender.mainFrame) {
+      if (channel === 'read-directory' && (!current || event.sender.isDestroyed())) {
+        return { success: false, error: 'Window closed' }
+      }
       throw new Error('Unknown window')
     }
     return fn(current, ...args)
@@ -121,28 +133,28 @@ function handle(channel, fn) {
 }
 
 handle('initialize', async (ctx, legacy) => {
-  ctx.initializing ??= ctx.session.initialize(legacy)
+  ctx.initializing ??= ctx.tabs.initialize(legacy)
   const consumed = await ctx.initializing
   ctx.ready = true
-  const state = ctx.session.state(true)
-  ctx.win.setTitle((state.dirty ? '* ' : '') + state.name + ' — MDCodeNotes')
+  const state = ctx.tabs.state(true)
+  ctx.title()
   if (ctx.openWhenReady) {
     ctx.openWhenReady = false
-    setImmediate(() => { if (current === ctx) ctx.session.command('open') })
+    setImmediate(() => { if (current === ctx) ctx.tabs.command('open') })
   }
   return { state, consumed }
 })
-handle('edit', (ctx, id, base, operations) => ctx.session.applyOperations(id, base, operations))
-handle('resync', (ctx, id, base, value) => ctx.session.resync(id, base, value))
+handle('edit', (ctx, id, base, operations) => ctx.tabs.sessions.get(id)?.applyOperations(id, base, operations) ?? { status: 'stale' })
+handle('resync', (ctx, id, base, value) => ctx.tabs.sessions.get(id)?.resync(id, base, value) ?? { status: 'stale' })
 handle('close-ready', (ctx, ready) => {
   if (ready) return finishClose(ctx)
   quitting = false
   return false
 })
-handle('get-saved', ctx => ({ success: true, value: !ctx.session.dirty }))
+handle('get-saved', ctx => ({ success: true, value: !ctx.tabs.active?.dirty }))
 handle('command', async (ctx, action, file) => {
-  if (!ctx.ready || ctx.closing || !['new', 'open', 'save', 'saveAs'].includes(action)) return false
-  return ctx.session.command(action, file, target => assertInside(ctx.workspace, path.dirname(target)))
+  if (!ctx.ready || ctx.closing || !['new', 'open', 'save', 'saveAs', 'select', 'closeTab'].includes(action)) return false
+  return ctx.tabs.command(action, file, target => assertInside(ctx.workspace, path.dirname(target)))
 })
 
 handle('workspace', async (ctx, choose) => {
@@ -162,25 +174,18 @@ handle('read-directory', async (ctx, folder) => {
   }
 })
 
-// Compatibility for the existing code-block UI. Only launch the local script.
-const script = () => path.join(app.getPath('userData'), 'script.py')
-handle('save-file-code', async (ctx, filename, content) => {
-  if (filename !== 'script.py') throw Error('Unknown script')
-  await fs.writeFile(script(), content, 'utf8')
-  return { success: true, path: script() }
+handle('run-python', (ctx, tab, job, code) => {
+  if (!ctx.ready || ctx.closing || !ctx.tabs.sessions.has(tab)) throw Error('Note closed')
+  return ctx.jobs.run(tab, job, code)
 })
-handle('run-command', (ctx, command) => new Promise(resolve => {
-  if (command !== 'python3 "' + script() + '"') throw Error('Unknown command')
-  execFile('python3', [script()], { cwd: app.getPath('userData') }, (err, stdout, stderr) => {
-    resolve({ success: !err, stdout, stderr: stderr || err?.message || '' })
-  })
-}))
+handle('cancel-python', (ctx, tab, job) => ctx.jobs.cancel(tab, job))
 
 function menu() {
   const command = (label, key, action) => ({
     label, accelerator: 'CmdOrCtrl+' + key,
     click: () => {
       if (!current) {
+        if (!['new', 'open'].includes(action)) return
         createWindow()
         if (action === 'open') current.openWhenReady = true
       } else if (current.ready && !current.closing) current.win.webContents.send('request-command', action)
@@ -193,10 +198,11 @@ function menu() {
     ] },
     { label: 'File', submenu: [
       command('New', 'N', 'new'), command('Open...', 'O', 'open'),
-      command('Save', 'S', 'save'), command('Save As...', 'Shift+S', 'saveAs'), { role: 'close' }
+      command('Save', 'S', 'save'), command('Save As...', 'Shift+S', 'saveAs'),
+      command('Close Tab', 'W', 'closeTab'), { role: 'close', accelerator: 'CmdOrCtrl+Shift+W' }
     ] },
     { label: 'Edit', submenu: [
-      { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
+      command('Undo', 'Z', 'undo'), command('Redo', 'Shift+Z', 'redo'), { type: 'separator' },
       { role: 'cut' }, { role: 'copy' }, { role: 'paste' }
     ] }
   ])

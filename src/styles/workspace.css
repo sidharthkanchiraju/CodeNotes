@@ -342,8 +342,12 @@
   align-items: flex-end;
   gap: 2px;
   min-width: 0;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-app-region: no-drag;
 }
+
+.mdn-tabs__list::-webkit-scrollbar { height: 0; }
 
 .mdn-tabs__new {
   align-self: center;

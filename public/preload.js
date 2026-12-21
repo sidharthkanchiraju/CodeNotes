@@ -8,8 +8,8 @@ const subscribe = channel => callback => {
 }
 
 contextBridge.exposeInMainWorld('api', {
-  saveFile: invoke('save-file-code'),
-  runCommand: invoke('run-command'),
+  runPython: invoke('run-python'),
+  cancelPython: invoke('cancel-python'),
   readDirectory: invoke('read-directory'),
   workspace: invoke('workspace')
 })

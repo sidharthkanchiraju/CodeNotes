@@ -4,7 +4,7 @@ import App from './App'
 
 let container, root, listeners, state
 const click = async text => {
-  const button = [...container.querySelectorAll('button')].find(el => el.textContent === text)
+  const button = [...container.querySelectorAll('button,[role=treeitem]')].find(el => el.textContent === text || el.getAttribute('aria-label') === text)
   await act(async () => { button.click() })
 }
 const file = name => ({ type: 'file', name, path: '/notes/' + name })
@@ -13,7 +13,7 @@ const mount = () => act(async () => { root.render(<React.StrictMode><App /></Rea
 beforeEach(() => {
   global.IS_REACT_ACT_ENVIRONMENT = true
   listeners = new Set()
-  state = { id: 1, revision: 0, value: [{ type: 'paragraph', children: [{ text: 'Start' }] }], refresh: 0 }
+  state = { activeId: 1, tabs: [{ id: 1, revision: 0, name: 'A.txt', value: [{ type: 'paragraph', children: [{ text: 'Start' }] }] }], refresh: 0 }
   window.electronAPI = {
     initialize: jest.fn(async () => ({ state })),
     command: jest.fn(async () => true),
@@ -50,7 +50,7 @@ test('StrictMode uses one listener and a document replacement produces no false 
   await mount()
   expect(listeners.size).toBe(1)
   await act(async () => listeners.forEach(fn => fn({
-    id: 2, value: [{ type: 'paragraph', children: [{ text: 'Next' }] }]
+    activeId: 2, tabs: [{ id: 2, name: 'New', value: [{ type: 'paragraph', children: [{ text: 'Next' }] }] }]
   })))
   expect(container.querySelector('[data-slate-editor]').textContent).toBe('Next')
   expect(window.electronAPI.edit).not.toHaveBeenCalled()
@@ -64,19 +64,20 @@ test('folder expansion renders fetched children and a click issues exactly one O
   expect(window.electronAPI.command).toHaveBeenCalledWith('open', '/notes/Child.md')
   await click('Open Folder')
   expect(container.textContent).toContain('Other.md')
-  expect(container.textContent).not.toContain('A.txt')
+  expect(container.querySelector('[role=tree]').textContent).not.toContain('A.txt')
+  expect(container.querySelector('[role=tab]').textContent).toContain('A.txt')
 })
 
 test('a save refreshes the list, read errors can be retried and empty state is visible', async () => {
   await mount()
   window.api.readDirectory.mockResolvedValueOnce({ success: true, files: [file('copy.json')] })
-  await act(async () => listeners.forEach(fn => fn({ refresh: 1 })))
+  await act(async () => listeners.forEach(fn => fn({ ...state, refresh: 1 })))
   expect(container.textContent).toContain('copy.json')
   window.api.readDirectory.mockResolvedValueOnce({ success: false, error: 'No access' })
   await click('Refresh')
   expect(container.querySelector('[role=alert]').textContent).toContain('No access')
   window.api.readDirectory.mockResolvedValueOnce({ success: true, files: [] })
-  await click('Retry')
+  await click('Try again')
   expect(container.textContent).toContain('No notes')
 })
 

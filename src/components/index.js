@@ -19,7 +19,7 @@ export { formatShortcut, matchesShortcut, isMac } from './platform.js';
 
 // Editor
 export { CodeBlock } from './editor/CodeBlock.js';
-export { CodeRunnerProvider, useCodeRunner, legacyPythonRunner, RUN_STATUS } from './editor/CodeRunner.js';
+export { CodeRunnerProvider, useCodeRunner, pythonRunner, RUN_STATUS } from './editor/CodeRunner.js';
 export { FloatingToolbar, TOOLBAR_GROUPS } from './editor/FloatingToolbar.js';
 export { EditorCommandPalette, getEditorCommands, useEditorShortcuts } from './editor/EditorCommands.js';
 export { focusEditor, restoreEditorSelection } from './editor/focus.js';

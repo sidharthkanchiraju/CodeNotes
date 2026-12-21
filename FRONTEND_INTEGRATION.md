@@ -1,5 +1,7 @@
 # Frontend integration guide
 
+> This is Claude’s original handoff. See [the current integration guide](BACKEND_INTEGRATION.md) for the merged workspace, document schema, tab commands and Python API.
+
 This guide is for Codex: how to connect the redesigned frontend to application state on branch `feature/ui-redesign-claude`.
 
 The frontend work touched only the files the task allowed: `src/index.css`, `src/toolbar.js`, `src/editorChanges.js`, and new files under `src/components/` and `src/styles/`. It did not touch `App.js`, `fileexplorer.js`, `public/`, `package.json`, the lockfiles or `qa/`. There are no new dependencies.

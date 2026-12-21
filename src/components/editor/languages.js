@@ -1,14 +1,5 @@
-// Languages a code block can be set to. Highlighting works for all of them;
-// whether a language can run depends on the CodeRunner (see CodeRunner.js).
-
-export const LANGUAGES = [
-  { id: 'python', label: 'Python' },
-  { id: 'javascript', label: 'JavaScript' },
-  { id: 'typescript', label: 'TypeScript' },
-  { id: 'json', label: 'JSON' },
-  { id: 'bash', label: 'Shell' },
-  { id: 'plain', label: 'Plain text' },
-];
+import { LANGUAGES } from '../../services/schema'
+export { LANGUAGES }
 
 const ALIASES = {
   py: 'python',

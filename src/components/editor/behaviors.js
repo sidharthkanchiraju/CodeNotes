@@ -116,7 +116,21 @@ const omitMarks = (textNode) => {
 // ---- Plugin ----------------------------------------------------------------
 
 export function withEditorBehaviors(editor) {
-  const { insertBreak, deleteBackward, insertText, insertData, normalizeNode } = editor;
+  const { apply, insertBreak, deleteBackward, insertText, insertData, normalizeNode } = editor;
+
+  // A delayed DOM selectionchange after remount or undo can refer to the
+  // longer, previous leaf. Keep Slate's transformed selection in that case.
+  editor.apply = (op) => {
+    if (op.type === 'set_selection' && op.newProperties) {
+      for (const point of [op.newProperties.anchor, op.newProperties.focus]) {
+        if (!point) continue;
+        if (!Node.has(editor, point.path)) return;
+        const leaf = Node.get(editor, point.path);
+        if (!Text.isText(leaf) || point.offset > leaf.text.length || point.offset < 0) return;
+      }
+    }
+    apply(op);
+  };
 
   const codeAbove = (at = editor.selection) =>
     at && Editor.above(editor, { at, match: (n) => isElement(n) && n.type === BLOCK.CODE });

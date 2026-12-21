@@ -12,7 +12,7 @@ import { BLOCK, MARK } from './components/editor/schema.js';
 import { CodeBlock } from './components/editor/CodeBlock.js';
 import { DefaultElement, Leaf, renderElement, renderLeaf } from './components/editor/elements.js';
 import { handleEditorKeyDown, SHORTCUTS } from './components/editor/keyboard.js';
-import { CodeRunnerProvider, legacyPythonRunner } from './components/editor/CodeRunner.js';
+import { CodeRunnerProvider, pythonRunner } from './components/editor/CodeRunner.js';
 
 const CustomEditor = {
   // Original API
@@ -71,5 +71,5 @@ export {
   BLOCK,
   MARK,
   CodeRunnerProvider,
-  legacyPythonRunner,
+  pythonRunner,
 };
